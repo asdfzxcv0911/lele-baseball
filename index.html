@@ -88,6 +88,19 @@
       scrollbar-width: none;
     }
 
+    /* 球隊名單長按拖拉樣式（避免手機長按跳出選字與系統選單） */
+    .roster-drag-item {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .roster-drag-placeholder {
+      opacity: 0.35;
+      border-style: dashed !important;
+      border-color: #10b981 !important;
+      background-color: #ecfdf5 !important;
+    }
+
     /* 自訂捲軸 */
     ::-webkit-scrollbar {
       width: 6px;
@@ -186,6 +199,7 @@
                   <label class="block text-xs font-bold text-slate-600 mb-1">背號</label>
                   <input type="text" id="student-number" placeholder="01" maxlength="3"
                     oninput="checkJerseyNumberRealtime()"
+                    onblur="formatJerseyNumberInput()"
                     class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none text-sm font-bold text-center transition" />
                 </div>
                 <div class="col-span-3">
@@ -241,6 +255,10 @@
               <span id="roster-gender-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200 font-bold">男0 / 女0</span>
             </h3>
             <div class="flex items-center gap-1.5">
+              <button type="button" onclick="resetRosterOrderByNumber()"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                🔢 依背號排序
+              </button>
               <button type="button" onclick="confirmClearRoster()"
                 class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition">
                 清空
@@ -875,6 +893,7 @@
       dualSquadMode: false,      // 預設關閉（校隊單一陣容模式）；需要班際雙陣容時再開啟
       activeSquad: 'A',          // 目前檢視與編輯中的陣容：'A' | 'B'
       preventSquadOverlap: true, // 班際防重複模式：禁止同一位學生同時排入 A、B 兩套陣容
+      rosterCustomOrder: false,  // 是否由使用者手動拖拉排序（預設依背號由小至大）
       roster: [],
       squads: {
         A: createEmptySquad('A 陣容', 9),
@@ -1094,6 +1113,8 @@
           if (!['DEFENSE', 'OFFENSE', 'SPLIT'].includes(state.fieldViewMode)) {
             state.fieldViewMode = window.innerWidth >= 1024 ? 'SPLIT' : 'DEFENSE';
           }
+          if (typeof state.rosterCustomOrder !== 'boolean') state.rosterCustomOrder = false;
+          normalizeRosterOrderAndNumbers();
           normalizeLineupAndDefense();
           normalizeCurrentGame();
           return;
@@ -1104,6 +1125,7 @@
 
       // 初次使用：載入示範名單，預設以「校隊單一陣容模式」自動排好主力陣容（滿足 >= 3 位女生）
       state.roster = JSON.parse(JSON.stringify(SAMPLE_ROSTER));
+      state.rosterCustomOrder = false;
       state.fieldViewMode = window.innerWidth >= 1024 ? 'SPLIT' : 'DEFENSE';
       state.fieldSize = 9;
       state.minFemaleOnField = 3;
@@ -1117,6 +1139,7 @@
       state.currentGame = createEmptyGame();
       state.savedGames = [];
       state.lineupPresets = [];
+      normalizeRosterOrderAndNumbers();
       normalizeLineupAndDefense();
       normalizeCurrentGame();
       smartAutoAssign(true);
@@ -1829,14 +1852,81 @@
       renderPositionCheckboxes(map[mode] || []);
     }
 
-    // 標準化背號（例如 "01" 與 "1" 視為同一背號，避免重複）
-    function normalizeJerseyNumber(num) {
+    // 格式化背號：純數字統一補零為兩位數（例如 1 或 01 -> 01）
+    function formatJerseyNumber(num) {
       const s = String(num ?? '').trim();
       if (!s) return '';
-      if (/^\d+$/.test(s) && s !== '00') {
-        return String(parseInt(s, 10));
+      if (/^\d+$/.test(s)) {
+        return String(parseInt(s, 10)).padStart(2, '0');
       }
       return s.toUpperCase();
+    }
+
+    // 標準化背號（用於重複防呆比對，確保 1 與 01 視為同一個背號）
+    function normalizeJerseyNumber(num) {
+      return formatJerseyNumber(num);
+    }
+
+    // 離開背號輸入框時自動補零顯示為兩位數
+    function formatJerseyNumberInput() {
+      const input = document.getElementById('student-number');
+      if (!input) return;
+      const formatted = formatJerseyNumber(input.value);
+      if (formatted !== input.value) {
+        input.value = formatted;
+      }
+      checkJerseyNumberRealtime();
+    }
+
+    // 依背號由小至大比較函式
+    function compareRosterByJersey(a, b) {
+      const na = formatJerseyNumber(a?.number);
+      const nb = formatJerseyNumber(b?.number);
+      if (!na && !nb) return (a?.name || '').localeCompare(b?.name || '', 'zh-Hant');
+      if (!na) return 1;
+      if (!nb) return -1;
+      const aIsNum = /^\d+$/.test(na);
+      const bIsNum = /^\d+$/.test(nb);
+      if (aIsNum && bIsNum) {
+        const diff = parseInt(na, 10) - parseInt(nb, 10);
+        if (diff !== 0) return diff;
+      } else if (aIsNum) {
+        return -1;
+      } else if (bIsNum) {
+        return 1;
+      } else {
+        const cmp = na.localeCompare(nb, 'zh-Hant');
+        if (cmp !== 0) return cmp;
+      }
+      return (a?.name || '').localeCompare(b?.name || '', 'zh-Hant');
+    }
+
+    // 將名冊依背號由小至大排序
+    function sortRosterByJersey() {
+      state.roster.sort(compareRosterByJersey);
+    }
+
+    // 載入時統一格式化既有背號，並於預設狀態依背號由小至大排列
+    function normalizeRosterOrderAndNumbers() {
+      if (!Array.isArray(state.roster)) state.roster = [];
+      state.roster.forEach(s => {
+        if (s && s.number !== undefined && s.number !== null) {
+          s.number = formatJerseyNumber(s.number);
+        }
+      });
+      if (!state.rosterCustomOrder) {
+        sortRosterByJersey();
+      }
+    }
+
+    // 一鍵排回背號由小至大順序
+    function resetRosterOrderByNumber() {
+      if (state.roster.length === 0) return;
+      state.rosterCustomOrder = false;
+      sortRosterByJersey();
+      saveState();
+      renderRosterList();
+      showToast('🔢 已依背號由小至大重新排序', 'info');
     }
 
     // 檢查背號是否與名冊中其他學生重複
@@ -1846,11 +1936,11 @@
       return state.roster.find(s => s.id !== excludeId && normalizeJerseyNumber(s.number) === target) || null;
     }
 
-    // 自動取得下一個尚未被使用的背號
+    // 自動取得下一個尚未被使用的背號（兩位數補零）
     function getNextAvailableJerseyNumber() {
       const used = new Set(state.roster.map(s => normalizeJerseyNumber(s.number)).filter(Boolean));
       let n = 1;
-      while (used.has(String(n))) n++;
+      while (used.has(normalizeJerseyNumber(n))) n++;
       return String(n).padStart(2, '0');
     }
 
@@ -1863,7 +1953,9 @@
 
       const dup = findDuplicateJerseyStudent(input.value, editId);
       if (dup) {
-        errEl.textContent = `⚠️ 背號「${input.value.trim()}」已被 ${dup.name}（#${dup.number}）使用，請更換其他號碼！`;
+        const displayNum = formatJerseyNumber(input.value) || input.value.trim();
+        const dupNum = formatJerseyNumber(dup.number) || dup.number;
+        errEl.textContent = `⚠️ 背號「${displayNum}」已被 ${dup.name}（#${dupNum}）使用，請更換其他號碼！`;
         errEl.classList.remove('hidden');
         input.classList.remove('border-slate-300', 'focus:ring-emerald-500');
         input.classList.add('border-rose-500', 'bg-rose-50', 'text-rose-700', 'focus:ring-rose-500');
@@ -1892,7 +1984,7 @@
       event.preventDefault();
       const editId = document.getElementById('edit-student-id').value.trim();
       const name = document.getElementById('student-name').value.trim();
-      const number = document.getElementById('student-number').value.trim();
+      const number = formatJerseyNumber(document.getElementById('student-number').value);
       const gender = document.getElementById('student-gender').value;
       const positions = Array.from(document.querySelectorAll('input[name="stu-pos"]:checked')).map(cb => cb.value);
 
@@ -1921,7 +2013,7 @@
           stu.number = number;
           stu.gender = gender;
           stu.positions = positions;
-          showToast(`已更新學生「${name}」的資料`, 'success');
+          showToast(`已更新學生「${name}${number ? `（#${number}）` : ''}」的資料`, 'success');
         }
       } else {
         const finalNumber = number || getNextAvailableJerseyNumber();
@@ -1936,6 +2028,11 @@
         showToast(`已將「${name}（#${finalNumber}）」加入球隊名冊！`, 'success');
       }
 
+      // 未手動拖拉自訂順序時，自動維持依背號由小至大排列
+      if (!state.rosterCustomOrder) {
+        sortRosterByJersey();
+      }
+
       resetRosterForm();
       saveState();
       renderAll();
@@ -1946,7 +2043,7 @@
       if (!stu) return;
       document.getElementById('edit-student-id').value = stu.id;
       document.getElementById('student-name').value = stu.name;
-      document.getElementById('student-number').value = stu.number || '';
+      document.getElementById('student-number').value = formatJerseyNumber(stu.number || '');
       document.getElementById('student-gender').value = stu.gender || '男';
       document.getElementById('roster-form-title').textContent = `✏️ 編輯學生：${stu.name}`;
       document.getElementById('roster-submit-btn').textContent = '儲存修改';
@@ -1987,6 +2084,7 @@
         confirmColor: 'rose',
         onConfirm: () => {
           state.roster = [];
+          state.rosterCustomOrder = false;
           normalizeLineupAndDefense();
           resetRosterForm();
           saveState();
@@ -1996,12 +2094,224 @@
       });
     }
 
+    // 球隊名單長按拖拉排序控制器（支援手機觸控長按與電腦滑鼠拖拉，且不干擾上下滑動）
+    let rosterDragInitialized = false;
+    const rosterDragState = {
+      timer: null,
+      active: false,
+      sourceEl: null,
+      ghostEl: null,
+      container: null,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      offsetY: 0,
+      initialOrder: ''
+    };
+
+    function initRosterLongPressDrag(container) {
+      if (rosterDragInitialized || !container) return;
+      rosterDragInitialized = true;
+
+      const cancelPending = () => {
+        if (rosterDragState.timer) {
+          clearTimeout(rosterDragState.timer);
+          rosterDragState.timer = null;
+        }
+        if (!rosterDragState.active) {
+          rosterDragState.sourceEl = null;
+        }
+      };
+
+      const activateDrag = () => {
+        rosterDragState.timer = null;
+        const card = rosterDragState.sourceEl;
+        if (!card || !container.contains(card)) return;
+
+        const q = (document.getElementById('roster-search')?.value || '').trim();
+        if (q) {
+          rosterDragState.sourceEl = null;
+          showToast('請先清除搜尋關鍵字，再長按拖拉調整順序', 'info');
+          return;
+        }
+
+        rosterDragState.active = true;
+        rosterDragState.container = container;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (e) {}
+        }
+
+        const rect = card.getBoundingClientRect();
+        rosterDragState.offsetY = rosterDragState.lastY - rect.top;
+        rosterDragState.initialOrder = Array.from(container.querySelectorAll('.roster-drag-item'))
+          .map(el => el.dataset.studentId).join(',');
+
+        const ghost = card.cloneNode(true);
+        ghost.removeAttribute('data-student-id');
+        ghost.classList.remove('roster-drag-item');
+        ghost.style.position = 'fixed';
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top}px`;
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.zIndex = '60';
+        ghost.style.pointerEvents = 'none';
+        ghost.style.margin = '0';
+        ghost.style.transform = 'scale(1.02)';
+        ghost.style.boxShadow = '0 14px 28px rgba(15, 23, 42, 0.22)';
+        ghost.classList.add('bg-white', 'ring-2', 'ring-emerald-500', 'border-emerald-400');
+        document.body.appendChild(ghost);
+        rosterDragState.ghostEl = ghost;
+
+        card.classList.add('roster-drag-placeholder');
+      };
+
+      const beginPress = (clientX, clientY, target, isMouse) => {
+        if (!target || target.closest('button')) return;
+        const card = target.closest('.roster-drag-item');
+        if (!card || !container.contains(card)) return;
+
+        cancelPending();
+        rosterDragState.sourceEl = card;
+        rosterDragState.startX = clientX;
+        rosterDragState.startY = clientY;
+        rosterDragState.lastX = clientX;
+        rosterDragState.lastY = clientY;
+
+        const isHandle = !!target.closest('[data-drag-handle]');
+        const delay = (isMouse && isHandle) ? 60 : 280;
+        rosterDragState.timer = setTimeout(activateDrag, delay);
+      };
+
+      const handleMove = (clientX, clientY, e) => {
+        if (!rosterDragState.sourceEl) return;
+        rosterDragState.lastX = clientX;
+        rosterDragState.lastY = clientY;
+
+        if (!rosterDragState.active) {
+          if (Math.hypot(clientX - rosterDragState.startX, clientY - rosterDragState.startY) > 8) {
+            cancelPending();
+          }
+          return;
+        }
+
+        if (e && e.cancelable) e.preventDefault();
+        if (rosterDragState.ghostEl) {
+          rosterDragState.ghostEl.style.top = `${clientY - rosterDragState.offsetY}px`;
+        }
+
+        // 靠近列表上下邊緣時自動捲動
+        const cRect = container.getBoundingClientRect();
+        if (clientY < cRect.top + 44) {
+          container.scrollTop -= 10;
+        } else if (clientY > cRect.bottom - 44) {
+          container.scrollTop += 10;
+        }
+
+        // 即時調整卡片順序預覽
+        const items = Array.from(container.querySelectorAll('.roster-drag-item'));
+        if (items.length <= 1) return;
+
+        const firstItem = items[0];
+        const lastItem = items[items.length - 1];
+        if (clientY < firstItem.getBoundingClientRect().top && firstItem !== rosterDragState.sourceEl) {
+          container.insertBefore(rosterDragState.sourceEl, firstItem);
+          return;
+        }
+        if (clientY > lastItem.getBoundingClientRect().bottom && lastItem !== rosterDragState.sourceEl) {
+          container.appendChild(rosterDragState.sourceEl);
+          return;
+        }
+
+        for (const item of items) {
+          if (item === rosterDragState.sourceEl) continue;
+          const r = item.getBoundingClientRect();
+          if (clientY >= r.top && clientY <= r.bottom) {
+            const midY = r.top + r.height / 2;
+            if (clientY < midY) {
+              container.insertBefore(rosterDragState.sourceEl, item);
+            } else {
+              container.insertBefore(rosterDragState.sourceEl, item.nextSibling);
+            }
+            break;
+          }
+        }
+      };
+
+      const finishPress = () => {
+        if (rosterDragState.timer) {
+          clearTimeout(rosterDragState.timer);
+          rosterDragState.timer = null;
+        }
+        if (!rosterDragState.active) {
+          rosterDragState.sourceEl = null;
+          return;
+        }
+
+        const sourceEl = rosterDragState.sourceEl;
+        const initialOrder = rosterDragState.initialOrder;
+        if (rosterDragState.ghostEl) {
+          rosterDragState.ghostEl.remove();
+          rosterDragState.ghostEl = null;
+        }
+        if (sourceEl) {
+          sourceEl.classList.remove('roster-drag-placeholder');
+        }
+        rosterDragState.active = false;
+        rosterDragState.sourceEl = null;
+
+        const newIds = Array.from(container.querySelectorAll('.roster-drag-item'))
+          .map(el => el.dataset.studentId);
+        if (newIds.join(',') !== initialOrder && newIds.length === state.roster.length) {
+          const map = new Map(state.roster.map(s => [s.id, s]));
+          state.roster = newIds.map(id => map.get(id)).filter(Boolean);
+          state.rosterCustomOrder = true;
+          saveState();
+          renderRosterList();
+          showToast('已調整球隊名單順序', 'success');
+        }
+      };
+
+      container.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        beginPress(t.clientX, t.clientY, e.target, false);
+      }, { passive: true });
+
+      container.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        if (!e.target.closest('button')) e.preventDefault();
+        beginPress(e.clientX, e.clientY, e.target, true);
+      });
+
+      container.addEventListener('contextmenu', (e) => {
+        if (rosterDragState.timer || rosterDragState.active) e.preventDefault();
+      });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!rosterDragState.sourceEl || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        handleMove(t.clientX, t.clientY, e);
+      }, { passive: false });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!rosterDragState.sourceEl) return;
+        handleMove(e.clientX, e.clientY, e);
+      });
+
+      window.addEventListener('touchend', finishPress);
+      window.addEventListener('touchcancel', finishPress);
+      window.addEventListener('mouseup', finishPress);
+    }
+
     function renderRosterList() {
       const container = document.getElementById('roster-list-container');
       const countBadge = document.getElementById('roster-count-badge');
       const genderBadge = document.getElementById('roster-gender-badge');
       const coverageGrid = document.getElementById('position-coverage-grid');
       if (!container) return;
+
+      initRosterLongPressDrag(container);
 
       const total = state.roster.length;
       const femaleTotal = state.roster.filter(s => s.gender === '女').length;
@@ -2032,7 +2342,9 @@
       const filtered = state.roster.filter(stu => {
         if (!q) return true;
         const posText = (stu.positions || []).map(p => `${p} ${POSITIONS_META[p]?.name || ''}`).join(' ').toLowerCase();
+        const formattedNo = formatJerseyNumber(stu.number || '').toLowerCase();
         return (stu.name || '').toLowerCase().includes(q)
+          || formattedNo.includes(q)
           || (stu.number || '').toLowerCase().includes(q)
           || (stu.gender || '').toLowerCase().includes(q)
           || posText.includes(q);
@@ -2044,6 +2356,7 @@
       }
 
       container.innerHTML = filtered.map(stu => {
+        const displayNum = formatJerseyNumber(stu.number) || '--';
         const posBadges = (stu.positions || []).map(code => {
           const meta = POSITIONS_META[code];
           if (!meta) return '';
@@ -2064,16 +2377,23 @@
         }
 
         return `
-          <div class="p-3 rounded-xl border border-slate-200/90 hover:border-slate-300 bg-slate-50/50 hover:bg-white transition flex flex-wrap items-center justify-between gap-2">
-            <div class="min-w-0 flex-1 space-y-1.5">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-800 text-white font-black">${escapeHtml(stu.number || '--')}</span>
-                <span class="font-black text-slate-800 text-sm">${escapeHtml(stu.name)}</span>
-                <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${stu.gender === '女' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'}">${escapeHtml(stu.gender || '男')}</span>
-                ${statusTag}
+          <div data-student-id="${stu.id}"
+            class="roster-drag-item p-3 rounded-xl border border-slate-200/90 hover:border-slate-300 bg-slate-50/50 hover:bg-white transition flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <div data-drag-handle="true" title="長按或拖拉調整順序"
+                class="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 px-0.5 py-1 text-sm font-black leading-none shrink-0">
+                ⋮⋮
               </div>
-              <div class="flex flex-wrap gap-1">
-                ${posBadges || '<span class="text-[11px] text-slate-400">尚未勾選可守位置</span>'}
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-800 text-white font-black">${escapeHtml(displayNum)}</span>
+                  <span class="font-black text-slate-800 text-sm">${escapeHtml(stu.name)}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${stu.gender === '女' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'}">${escapeHtml(stu.gender || '男')}</span>
+                  ${statusTag}
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  ${posBadges || '<span class="text-[11px] text-slate-400">尚未勾選可守位置</span>'}
+                </div>
               </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
