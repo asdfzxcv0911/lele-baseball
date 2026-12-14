@@ -6309,7 +6309,7 @@
         drawPosterBenchSection(ctx, pad, curY, contentW, benchPlayers);
       }
 
-      return canvas.toDataURL('image/png');
+      return canvas.toDataURL('image/jpeg', 0.94);
     }
 
     function updatePosterPreviewImage() {
@@ -6322,8 +6322,8 @@
         if (!btn) return;
         const active = posterState.mode === m;
         btn.className = active
-          ? 'flex-1 py-2 px-2 rounded-lg text-xs font-black transition bg-slate-900 text-white shadow-sm'
-          : 'flex-1 py-2 px-2 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200/70';
+          ? 'flex-1 py-2 px-1.5 rounded-lg text-xs font-black transition bg-slate-900 text-white shadow-sm whitespace-nowrap'
+          : 'flex-1 py-2 px-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200/70 whitespace-nowrap';
       });
     }
 
@@ -6348,12 +6348,12 @@
       const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
       const modeName = posterState.mode === 'FIELD' ? '守備陣形' : posterState.mode === 'LINEUP' ? '打擊順序' : '攻守陣容';
       const link = document.createElement('a');
-      link.download = `樂樂棒球_${modeName}_${stamp}.png`;
+      link.download = `樂樂棒球_${modeName}_${stamp}.jpg`;
       link.href = posterState.dataUrl;
       document.body.appendChild(link);
       link.click();
       link.remove();
-      showToast('📥 已開始下載高畫質陣容圖片！', 'success');
+      showToast('📥 已開始下載高畫質 JPG 圖片！', 'success');
     }
 
     async function sharePosterImage() {
@@ -6362,7 +6362,7 @@
         const res = await fetch(posterState.dataUrl);
         const blob = await res.blob();
         const modeName = posterState.mode === 'FIELD' ? '守備陣形' : posterState.mode === 'LINEUP' ? '打擊順序' : '攻守陣容';
-        const file = new File([blob], `樂樂棒球_${modeName}.png`, { type: 'image/png' });
+        const file = new File([blob], `樂樂棒球_${modeName}.jpg`, { type: 'image/jpeg' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({
             files: [file],
@@ -6392,7 +6392,7 @@
             <!-- 版型切換列 -->
             <div class="grid grid-cols-3 bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
               <button type="button" id="btn-poster-mode-FIELD" onclick="setPosterMode('FIELD')">🏟️ 僅守備圖</button>
-              <button type="button" id="btn-poster-mode-COMBO" onclick="setPosterMode('COMBO')">🏟️+🏏 攻守合一</button>
+              <button type="button" id="btn-poster-mode-COMBO" onclick="setPosterMode('COMBO')">攻守合一</button>
               <button type="button" id="btn-poster-mode-LINEUP" onclick="setPosterMode('LINEUP')">🏏 僅打序表</button>
             </div>
 
@@ -6408,22 +6408,18 @@
                 class="flex-1 min-w-[140px] max-w-[220px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
 
-            <!-- 高畫質 PNG 預覽圖（手機直接長按即可儲存到相簿） -->
+            <!-- 高畫質 JPG 預覽圖 -->
             <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner">
               <img id="poster-preview-img" src="${posterState.dataUrl}" alt="樂樂棒球攻守陣容圖"
                 style="-webkit-touch-callout: default; user-select: auto;"
                 class="w-full h-auto block" />
             </div>
 
-            <div class="text-center text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl py-1.5 px-3">
-              📱 手機／平板可直接「長按上方圖片」儲存到相簿，或點下方按鈕下載／分享
-            </div>
-
             <!-- 快捷下載與分享按鈕 -->
             <div class="grid grid-cols-2 gap-2.5">
               <button type="button" onclick="downloadPosterImage()"
                 class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
-                <span>📥</span><span>下載 PNG 圖片</span>
+                <span>📥</span><span>下載 JPG 圖片</span>
               </button>
               <button type="button" onclick="sharePosterImage()"
                 class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
