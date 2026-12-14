@@ -3598,7 +3598,8 @@
             ` : ''}
 
             <div class="field-node-top flex items-center justify-center gap-1 font-black overflow-hidden ${isSelected ? 'text-indigo-100' : stu ? 'text-slate-500' : 'text-emerald-300'}">
-              <span class="truncate">${meta.name}</span>
+              <span class="sm:hidden shrink-0">${meta.code}</span>
+              <span class="hidden sm:inline truncate">${meta.name}</span>
               ${batIdx !== -1 ? `<span class="field-node-bat px-1 py-0.5 rounded bg-slate-800 text-amber-300 shrink-0">${batIdx + 1}棒</span>` : ''}
             </div>
 
