@@ -185,7 +185,8 @@
                 <div class="col-span-3">
                   <label class="block text-xs font-bold text-slate-600 mb-1">背號</label>
                   <input type="text" id="student-number" placeholder="01" maxlength="3"
-                    class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none text-sm font-bold text-center" />
+                    oninput="checkJerseyNumberRealtime()"
+                    class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none text-sm font-bold text-center transition" />
                 </div>
                 <div class="col-span-3">
                   <label class="block text-xs font-bold text-slate-600 mb-1">性別</label>
@@ -195,6 +196,7 @@
                   </select>
                 </div>
               </div>
+              <p id="student-number-error" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
 
               <div>
                 <div class="flex items-center justify-between mb-2">
@@ -231,7 +233,7 @@
 
         <!-- 學生列表 -->
         <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200/90 p-4 sm:p-5 flex flex-col gap-3">
-          <!-- 標題與備份／清空工具列 -->
+          <!-- 標題與清空工具列 -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-black text-slate-800 text-base flex items-center gap-1.5">
               <span>🏃</span> 球隊名單
@@ -239,15 +241,6 @@
               <span id="roster-gender-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200 font-bold">男0 / 女0</span>
             </h3>
             <div class="flex items-center gap-1.5">
-              <button type="button" onclick="exportData()" title="匯出名單與紀錄備份"
-                class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1">
-                <span>💾</span><span>匯出</span>
-              </button>
-              <label title="匯入備份檔案"
-                class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1 cursor-pointer">
-                <span>📂</span><span>匯入</span>
-                <input type="file" accept=".json" class="hidden" onchange="importData(event)" />
-              </label>
               <button type="button" onclick="confirmClearRoster()"
                 class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition">
                 清空
@@ -346,23 +339,23 @@
         <!-- 摺疊式「工具與賽制設定」抽屜（預設隱藏，需要時點開） -->
         <div id="field-settings-panel" class="hidden pt-2.5 border-t border-slate-100 space-y-3">
           <!-- 排陣快捷動作列 -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <span class="text-[11px] font-bold text-slate-400">排陣快捷工具</span>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex flex-nowrap items-center gap-1.5 w-full sm:w-auto">
               <button id="btn-auto-assign" type="button" onclick="smartAutoAssign()"
-                class="h-8 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-black transition flex items-center gap-1">
-                <span>✨</span><span>智能自動排陣</span>
+                class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] sm:text-xs font-black transition flex items-center justify-center gap-1 whitespace-nowrap">
+                <span class="hidden sm:inline">✨</span><span>自動排陣</span>
               </button>
               <button type="button" onclick="openSavePresetModal()"
-                class="h-8 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold transition flex items-center gap-1">
-                <span>💾</span><span>存為陣容範本</span>
+                class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap">
+                <span class="hidden sm:inline">💾</span><span>儲存陣容</span>
               </button>
               <button type="button" onclick="openManagePresetsModal()"
-                class="h-8 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1">
-                <span>📂</span><span>管理範本</span>
+                class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap">
+                <span class="hidden sm:inline">📂</span><span>管理陣容</span>
               </button>
               <button onclick="confirmResetLineupOnly()" id="btn-clear-field" type="button"
-                class="h-8 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition flex items-center gap-1">
+                class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap">
                 <span>重置陣容</span>
               </button>
             </div>
@@ -1836,6 +1829,53 @@
       renderPositionCheckboxes(map[mode] || []);
     }
 
+    // 標準化背號（例如 "01" 與 "1" 視為同一背號，避免重複）
+    function normalizeJerseyNumber(num) {
+      const s = String(num ?? '').trim();
+      if (!s) return '';
+      if (/^\d+$/.test(s) && s !== '00') {
+        return String(parseInt(s, 10));
+      }
+      return s.toUpperCase();
+    }
+
+    // 檢查背號是否與名冊中其他學生重複
+    function findDuplicateJerseyStudent(number, excludeId = '') {
+      const target = normalizeJerseyNumber(number);
+      if (!target) return null;
+      return state.roster.find(s => s.id !== excludeId && normalizeJerseyNumber(s.number) === target) || null;
+    }
+
+    // 自動取得下一個尚未被使用的背號
+    function getNextAvailableJerseyNumber() {
+      const used = new Set(state.roster.map(s => normalizeJerseyNumber(s.number)).filter(Boolean));
+      let n = 1;
+      while (used.has(String(n))) n++;
+      return String(n).padStart(2, '0');
+    }
+
+    // 輸入背號時即時顯示防呆提示
+    function checkJerseyNumberRealtime() {
+      const input = document.getElementById('student-number');
+      const errEl = document.getElementById('student-number-error');
+      const editId = document.getElementById('edit-student-id')?.value.trim() || '';
+      if (!input || !errEl) return null;
+
+      const dup = findDuplicateJerseyStudent(input.value, editId);
+      if (dup) {
+        errEl.textContent = `⚠️ 背號「${input.value.trim()}」已被 ${dup.name}（#${dup.number}）使用，請更換其他號碼！`;
+        errEl.classList.remove('hidden');
+        input.classList.remove('border-slate-300', 'focus:ring-emerald-500');
+        input.classList.add('border-rose-500', 'bg-rose-50', 'text-rose-700', 'focus:ring-rose-500');
+      } else {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+        input.classList.remove('border-rose-500', 'bg-rose-50', 'text-rose-700', 'focus:ring-rose-500');
+        input.classList.add('border-slate-300', 'focus:ring-emerald-500');
+      }
+      return dup;
+    }
+
     function resetRosterForm() {
       document.getElementById('edit-student-id').value = '';
       document.getElementById('student-name').value = '';
@@ -1844,6 +1884,7 @@
       document.getElementById('roster-form-title').textContent = '➕ 新增學生';
       document.getElementById('roster-submit-btn').textContent = '加入球隊名冊';
       document.getElementById('roster-cancel-edit-btn').classList.add('hidden');
+      checkJerseyNumberRealtime();
       renderPositionCheckboxes([]);
     }
 
@@ -1860,6 +1901,19 @@
         return;
       }
 
+      // 背號重複防呆檢查
+      const dupStudent = findDuplicateJerseyStudent(number, editId);
+      if (dupStudent) {
+        checkJerseyNumberRealtime();
+        const numInput = document.getElementById('student-number');
+        if (numInput) {
+          numInput.focus();
+          numInput.select();
+        }
+        showToast(`🚫 背號「${number}」與 ${dupStudent.name} 重複，請更換號碼！`, 'error');
+        return;
+      }
+
       if (editId) {
         const stu = getStudentById(editId);
         if (stu) {
@@ -1870,15 +1924,16 @@
           showToast(`已更新學生「${name}」的資料`, 'success');
         }
       } else {
+        const finalNumber = number || getNextAvailableJerseyNumber();
         const newStudent = {
           id: 'stu_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
           name,
-          number: number || String(state.roster.length + 1).padStart(2, '0'),
+          number: finalNumber,
           gender,
           positions
         };
         state.roster.push(newStudent);
-        showToast(`已將「${name}」加入球隊名冊！`, 'success');
+        showToast(`已將「${name}（#${finalNumber}）」加入球隊名冊！`, 'success');
       }
 
       resetRosterForm();
@@ -1896,6 +1951,7 @@
       document.getElementById('roster-form-title').textContent = `✏️ 編輯學生：${stu.name}`;
       document.getElementById('roster-submit-btn').textContent = '儲存修改';
       document.getElementById('roster-cancel-edit-btn').classList.remove('hidden');
+      checkJerseyNumberRealtime();
       renderPositionCheckboxes(stu.positions || []);
       document.getElementById('roster-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -4449,49 +4505,6 @@
       renderScoreboardTable();
       renderSubLogs();
       renderSavedGames();
-    }
-
-    /*************************************************************************
-     * 資料匯出與匯入備份 (JSON)
-     *************************************************************************/
-    function exportData() {
-      try {
-        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `樂樂棒球備份_${new Date().toISOString().split('T')[0]}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        showToast('已匯出系統備份檔！', 'success');
-      } catch (e) {
-        showToast('匯出失敗，請重試', 'error');
-      }
-    }
-
-    function importData(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        try {
-          const parsed = JSON.parse(e.target.result);
-          if (!Array.isArray(parsed.roster)) throw new Error('格式不正確');
-          state = { ...state, ...parsed };
-          if (!Array.isArray(state.lineupPresets)) state.lineupPresets = [];
-          normalizeLineupAndDefense();
-          normalizeCurrentGame();
-          saveState();
-          renderAll();
-          showToast(`成功匯入備份檔！（共 ${state.roster.length} 位學生）`, 'success');
-        } catch (err) {
-          showToast('匯入失敗：檔案格式不正確', 'error');
-        }
-        event.target.value = '';
-      };
-      reader.readAsText(file);
     }
 
     /*************************************************************************
