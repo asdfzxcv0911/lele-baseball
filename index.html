@@ -101,6 +101,65 @@
       background-color: #ecfdf5 !important;
     }
 
+    /* 手機版：板凳可上場球員固定 3 個一排且單行不跨行 */
+    @media (max-width: 639px) {
+      #bench-dropzone {
+        padding: 10px !important;
+      }
+      #bench-list {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+      }
+      /* 無待命球員時的提示文字跨滿整列 */
+      #bench-list > div:only-child:not([onclick]) {
+        grid-column: 1 / -1 !important;
+      }
+      /* 單張板凳球員卡片：等寬不撐爆 */
+      #bench-list > div[onclick] {
+        min-width: 0 !important;
+        width: 100% !important;
+        padding: 5px 5px !important;
+        overflow: hidden !important;
+        gap: 2px !important;
+      }
+      /* 第一行：背號 + 姓名 + 性別強制單行 */
+      #bench-list > div[onclick] > div:first-child {
+        display: flex !important;
+        align-items: center !important;
+        flex-wrap: nowrap !important;
+        gap: 3px !important;
+        font-size: 11px !important;
+        line-height: 1.2 !important;
+        min-width: 0 !important;
+        white-space: nowrap !important;
+      }
+      /* 背號與性別小標籤固定不壓縮 */
+      #bench-list > div[onclick] > div:first-child > span:first-child,
+      #bench-list > div[onclick] > div:first-child > span:last-child {
+        flex-shrink: 0 !important;
+        font-size: 9px !important;
+        padding: 1px 3px !important;
+        line-height: 1.1 !important;
+      }
+      /* 學生姓名自動適配寬度、不換行 */
+      #bench-list > div[onclick] > div:first-child > span:nth-child(2) {
+        min-width: 0 !important;
+        flex: 1 1 auto !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+      }
+      /* 第二行：可守位置強制單行不換行 */
+      #bench-list > div[onclick] > div:nth-child(2) {
+        font-size: 9px !important;
+        line-height: 1.2 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+    }
+
     /* 自訂捲軸 */
     ::-webkit-scrollbar {
       width: 6px;
