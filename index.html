@@ -803,10 +803,14 @@
           <h3 class="font-black text-slate-800 text-sm sm:text-base flex items-center gap-1.5">
             <span>📝</span> 每局得分與殘壘紀錄表
           </h3>
+          <button type="button" onclick="openScoreboardPosterModal()" title="將每局得分與殘壘紀錄表存成圖片"
+            class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold transition active:scale-95 flex items-center gap-0.5 shrink-0">
+            <span>📷</span><span>存圖</span>
+          </button>
         </div>
 
         <div class="overflow-x-auto">
-          <table class="w-full text-center border-separate border-spacing-0 min-w-[500px]" id="scoreboard-table">
+          <table class="w-full table-fixed text-center border-separate border-spacing-0" id="scoreboard-table">
             <!-- JS 動態生成完整表格 -->
           </table>
         </div>
@@ -4726,16 +4730,52 @@
       const homeTotalL = g.homeLob.reduce((a, b) => a + b, 0);
       const totalCols = g.inningsCount + 2;
 
+      // 依局數與裝置螢幕彈性配置欄寬與字級：1~8 局單畫面完整顯示免左右滑，各局嚴格等寬不變形
+      const isCompact = g.inningsCount >= 5;
+      const isUltraCompact = g.inningsCount >= 7;
+      table.className = `w-full table-fixed text-center border-separate border-spacing-0 ${g.inningsCount >= 9 ? 'min-w-[440px] sm:min-w-0' : ''}`;
+
+      const teamColWidth = g.inningsCount <= 2
+        ? 'w-[32%] sm:w-[24%]'
+        : g.inningsCount <= 4
+          ? 'w-[28%] sm:w-[22%]'
+          : g.inningsCount <= 6
+            ? 'w-[24%] sm:w-[20%]'
+            : 'w-[22%] sm:w-[18%]';
+
+      const totalColWidth = g.inningsCount <= 2
+        ? 'w-[18%] sm:w-[14%]'
+        : g.inningsCount <= 4
+          ? 'w-[16%] sm:w-[13%]'
+          : g.inningsCount <= 6
+            ? 'w-[14%] sm:w-[12%]'
+            : 'w-[13%] sm:w-[11%]';
+
+      const runNumSizeClass = isUltraCompact
+        ? 'text-base sm:text-2xl'
+        : isCompact
+          ? 'text-xl sm:text-3xl'
+          : 'text-2xl sm:text-3xl';
+
+      const totalNumSizeClass = isUltraCompact
+        ? 'text-lg sm:text-2xl'
+        : isCompact
+          ? 'text-xl sm:text-3xl'
+          : 'text-2xl sm:text-3xl';
+
       let headers = '';
       for (let i = 0; i < g.inningsCount; i++) {
         const isCur = (i + 1 === g.currentInning);
-        headers += `<th class="py-2 px-2 text-xs font-black ${isCur ? 'bg-amber-200 text-amber-950' : 'bg-slate-800 text-slate-300'}">${i + 1}局</th>`;
+        headers += `
+          <th class="py-2 px-0.5 sm:px-2 text-[11px] sm:text-xs font-black whitespace-nowrap ${isCur ? 'bg-amber-200 text-amber-950' : 'bg-slate-800 text-slate-300'}">
+            ${i + 1}<span class="${isCompact ? 'hidden sm:inline' : ''}">局</span>
+          </th>
+        `;
       }
 
       // 建構「單一隊伍（得分列 + 殘壘列框在一起）」的獨立外框區塊
       function buildTeamBox(team, teamName, runsArr, lobArr, totalR, totalL) {
         const isAway = team === 'AWAY';
-        const detailsArr = isAway ? g.awayLobDetails : g.homeLobDetails;
 
         // 依隊伍區分外框與強調色（客隊：翡翠綠外框、主隊：天空藍外框）
         const frameTop = isAway ? 'border-t-emerald-500' : 'border-t-sky-500';
@@ -4755,10 +4795,10 @@
         const runCells = runsArr.map((val, idx) => {
           const isCur = (idx + 1 === g.currentInning);
           return `
-            <td class="p-1 border-t-2 border-r border-b ${frameTop} border-r-slate-200/80 ${innerDivider} ${isCur ? 'bg-amber-50/50' : 'bg-white'}">
+            <td class="p-0.5 sm:p-1 border-t-2 border-r border-b ${frameTop} border-r-slate-200/80 ${innerDivider} ${isCur ? 'bg-amber-50/50' : 'bg-white'}">
               <button type="button" onclick="openScoreCellEditor('${team}', 'RUN', ${idx})"
                 title="點擊調整第 ${idx + 1} 局得分"
-                class="w-full py-2 rounded-xl text-2xl sm:text-3xl font-black tabular-nums leading-none transition active:scale-95 ${val > 0 ? numActiveColor : 'text-slate-300'} ${numHoverBg}">
+                class="w-full py-2 rounded-lg sm:rounded-xl ${runNumSizeClass} font-black tabular-nums leading-none transition active:scale-95 ${val > 0 ? numActiveColor : 'text-slate-300'} ${numHoverBg}">
                 ${val}
               </button>
             </td>
@@ -4767,44 +4807,36 @@
 
         const lobCells = lobArr.map((val, idx) => {
           const isCur = (idx + 1 === g.currentInning);
-          const detail = detailsArr?.[idx] || [null, null, null];
-          const runnerTags = detail
-            .map((r, bi) => r ? `${BASE_SHORT[bi]}:${escapeHtml(r.name)}` : null)
-            .filter(Boolean);
-
           return `
-            <td class="px-1 py-1 align-middle border-r border-b-2 border-r-slate-200/80 ${frameBottom} ${isCur ? 'bg-amber-50/25' : 'bg-slate-50/50'}">
+            <td class="px-0.5 sm:px-1 py-1 align-middle border-r border-b-2 border-r-slate-200/80 ${frameBottom} ${isCur ? 'bg-amber-50/25' : 'bg-slate-50/50'}">
               <button type="button" onclick="openScoreCellEditor('${team}', 'LOB', ${idx})"
-                title="點擊調整第 ${idx + 1} 局殘壘"
-                class="w-full py-0.5 rounded-lg text-xs font-bold tabular-nums transition hover:bg-amber-100/70 ${val > 0 ? 'text-amber-700' : 'text-slate-300'}">
+                title="點擊查看或調整第 ${idx + 1} 局殘壘"
+                class="w-full py-0.5 rounded-lg text-[11px] sm:text-xs font-bold tabular-nums transition hover:bg-amber-100/70 ${val > 0 ? 'text-amber-700' : 'text-slate-300'}">
                 ${val}
               </button>
-              ${runnerTags.length > 0 ? `
-                <button type="button" onclick="restoreLobToBases('${team}', ${idx})"
-                  class="block mx-auto mt-0.5 px-1 py-0.5 rounded bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-[9px] font-bold text-amber-800 leading-tight max-w-[76px] truncate transition">
-                  ${runnerTags.join(' ')}
-                </button>
-              ` : ''}
             </td>
           `;
         }).join('');
 
         return `
           <tr>
-            <td class="py-3 px-3.5 text-left font-black text-sm sm:text-base text-slate-900 whitespace-nowrap ${nameBg} border-t-2 border-l-2 border-r border-b ${frameTop} ${frameLeft} ${labelRightLine} ${innerDivider} rounded-tl-xl">
-              ${icon} ${escapeHtml(teamName)}
+            <td class="py-2.5 sm:py-3 px-2 sm:px-3.5 text-left font-black text-xs sm:text-base text-slate-900 ${nameBg} border-t-2 border-l-2 border-r border-b ${frameTop} ${frameLeft} ${labelRightLine} ${innerDivider} rounded-tl-xl overflow-hidden">
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="${isCompact ? 'hidden sm:inline' : 'inline'} shrink-0">${icon}</span>
+                <span class="truncate">${escapeHtml(teamName)}</span>
+              </div>
             </td>
             ${runCells}
-            <td class="py-2 px-3.5 font-black text-2xl sm:text-3xl tabular-nums leading-none ${totalRunBg} border-t-2 border-r-2 border-b ${frameTop} ${frameRight} border-b-white/25 rounded-tr-xl">
+            <td class="py-2 px-1 sm:px-3.5 font-black ${totalNumSizeClass} tabular-nums leading-none ${totalRunBg} border-t-2 border-r-2 border-b ${frameTop} ${frameRight} border-b-white/25 rounded-tr-xl">
               ${totalR}
             </td>
           </tr>
           <tr>
-            <td class="py-1.5 px-3.5 text-left font-bold text-[11px] whitespace-nowrap ${lobLabelBg} border-l-2 border-r border-b-2 ${frameLeft} ${labelRightLine} ${frameBottom} rounded-bl-xl">
-              殘壘 (LOB)
+            <td class="py-1.5 px-2 sm:px-3.5 text-left font-bold text-[10px] sm:text-[11px] whitespace-nowrap ${lobLabelBg} border-l-2 border-r border-b-2 ${frameLeft} ${labelRightLine} ${frameBottom} rounded-bl-xl overflow-hidden">
+              殘壘<span class="hidden sm:inline"> (LOB)</span>
             </td>
             ${lobCells}
-            <td class="py-1.5 px-3.5 font-bold text-xs tabular-nums ${totalLobBg} border-r-2 border-b-2 ${frameRight} ${frameBottom} rounded-br-xl">
+            <td class="py-1.5 px-1 sm:px-3.5 font-bold text-[11px] sm:text-xs tabular-nums ${totalLobBg} border-r-2 border-b-2 ${frameRight} ${frameBottom} rounded-br-xl">
               ${totalL}
             </td>
           </tr>
@@ -4814,9 +4846,9 @@
       table.innerHTML = `
         <thead>
           <tr>
-            <th class="py-2 px-3.5 bg-slate-800 text-white text-left text-xs font-black rounded-l-xl">隊伍</th>
+            <th class="${teamColWidth} py-2 px-2 sm:px-3.5 bg-slate-800 text-white text-left text-[11px] sm:text-xs font-black rounded-l-xl whitespace-nowrap">隊伍</th>
             ${headers}
-            <th class="py-2 px-3.5 bg-slate-900 text-amber-300 text-xs font-black rounded-r-xl">總計</th>
+            <th class="${totalColWidth} py-2 px-1 sm:px-3.5 bg-slate-900 text-amber-300 text-[11px] sm:text-xs font-black rounded-r-xl whitespace-nowrap">總計</th>
           </tr>
         </thead>
         <tbody>
@@ -6431,6 +6463,516 @@
       });
 
       updatePosterPreviewImage();
+    }
+
+    /*************************************************************************
+     * 每局得分與殘壘紀錄表圖片產生器（純原生 Canvas JPG）
+     *************************************************************************/
+    const scorePosterState = {
+      showLogs: false,
+      customTitle: '',
+      dataUrl: ''
+    };
+
+    // Canvas 文字自動截斷（避免過長隊名溢出欄位）
+    function posterTruncateText(ctx, text, maxW) {
+      const str = String(text ?? '');
+      if (ctx.measureText(str).width <= maxW) return str;
+      let s = str;
+      while (s.length > 1 && ctx.measureText(s + '…').width > maxW) {
+        s = s.slice(0, -1);
+      }
+      return s + '…';
+    }
+
+    // 繪製高畫質「每局得分與殘壘紀錄表」JPG
+    function generateScoreboardPosterDataUrl() {
+      const g = state.currentGame;
+      const sq = curSquad();
+      const awayName = getTeamDisplayName('AWAY');
+      const homeName = getTeamDisplayName('HOME');
+      const innings = Math.max(1, g.inningsCount || 2);
+      const awayTotalR = g.awayRuns.reduce((a, b) => a + b, 0);
+      const awayTotalL = g.awayLob.reduce((a, b) => a + b, 0);
+      const homeTotalR = g.homeRuns.reduce((a, b) => a + b, 0);
+      const homeTotalL = g.homeLob.reduce((a, b) => a + b, 0);
+      const logs = scorePosterState.showLogs ? (sq.subLogs || []) : [];
+
+      const W = 1080;
+      const pad = 36;
+      const contentW = W - pad * 2;
+      const headerH = 108;
+      const heroH = 148;
+      const gap = 24;
+
+      // 計分表區塊高度計算
+      const tablePad = 24;
+      const thH = 52;
+      const boxRunH = 72;
+      const boxLobH = 42;
+      const boxH = boxRunH + boxLobH;
+      const tableCardH = tablePad + 44 + thH + 14 + boxH + 16 + boxH + tablePad;
+
+      // 換人異動紀錄區塊高度（勾選時才繪製）
+      const logRowH = 42;
+      const logSectionH = scorePosterState.showLogs
+        ? (56 + Math.max(1, logs.length) * logRowH + 22)
+        : 0;
+
+      let totalH = headerH + pad + heroH + gap + tableCardH + pad;
+      if (scorePosterState.showLogs) {
+        totalH += gap + logSectionH;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = totalH;
+      const ctx = canvas.getContext('2d');
+      const fontStack = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+
+      // 整體底色
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, W, totalH);
+
+      // 1. 頂部深色標題橫幅
+      const hGrad = ctx.createLinearGradient(0, 0, W, headerH);
+      hGrad.addColorStop(0, '#0f172a');
+      hGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = hGrad;
+      ctx.fillRect(0, 0, W, headerH);
+
+      const titleText = (scorePosterState.customTitle || '').trim() || `⚾ ${g.title || '樂樂棒球比賽紀錄'}`;
+      const dateStr = g.date || new Date().toISOString().split('T')[0];
+
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 32px ${fontStack}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(posterTruncateText(ctx, titleText, 640), pad, 40);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `700 18px ${fontStack}`;
+      ctx.fillText(`${dateStr}  ｜  ${awayName} vs ${homeName}`, pad, 78);
+
+      // 右側局數與目前進度徽章
+      const badge2Text = `${g.currentInning}局${g.half === 'AWAY' ? '上' : '下'}`;
+      const badge1Text = `${innings} 局制`;
+      ctx.font = `900 18px ${fontStack}`;
+      const b2W = ctx.measureText(badge2Text).width + 28;
+      const b1W = ctx.measureText(badge1Text).width + 26;
+      const bH = 38;
+      const bY = (headerH - bH) / 2;
+
+      posterRoundRect(ctx, W - pad - b2W, bY, b2W, bH, 12);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.fillText(badge2Text, W - pad - b2W / 2, bY + bH / 2 + 1);
+
+      posterRoundRect(ctx, W - pad - b2W - 12 - b1W, bY, b1W, bH, 12);
+      ctx.fillStyle = '#10b981';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(badge1Text, W - pad - b2W - 12 - b1W / 2, bY + bH / 2 + 1);
+      ctx.restore();
+
+      // 2. 大型總比數對戰看板
+      let curY = headerH + pad;
+      ctx.save();
+      posterRoundRect(ctx, pad, curY, contentW, heroH, 24);
+      const heroGrad = ctx.createLinearGradient(pad, curY, pad + contentW, curY + heroH);
+      heroGrad.addColorStop(0, '#0f172a');
+      heroGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = heroGrad;
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      const centerX = pad + contentW / 2;
+      const awayCx = pad + contentW * 0.25;
+      const homeCx = pad + contentW * 0.75;
+
+      // 客隊卡片底框
+      posterRoundRect(ctx, pad + 24, curY + 18, contentW * 0.43, heroH - 36, 16);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 主隊卡片底框
+      posterRoundRect(ctx, pad + contentW - 24 - contentW * 0.43, curY + 18, contentW * 0.43, heroH - 36, 16);
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // 客隊名稱、總分與總殘壘
+      ctx.font = `900 22px ${fontStack}`;
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText(posterTruncateText(ctx, `⚾ ${awayName}`, contentW * 0.39), awayCx, curY + 42);
+      ctx.font = `900 58px ${fontStack}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(awayTotalR), awayCx, curY + 90);
+      ctx.font = `700 14px ${fontStack}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(`總殘壘 ${awayTotalL}`, awayCx, curY + 123);
+
+      // 中間冒號
+      ctx.font = `900 44px ${fontStack}`;
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(':', centerX, curY + heroH / 2);
+
+      // 主隊名稱、總分與總殘壘
+      ctx.font = `900 22px ${fontStack}`;
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText(posterTruncateText(ctx, `🏟️ ${homeName}`, contentW * 0.39), homeCx, curY + 42);
+      ctx.font = `900 58px ${fontStack}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(homeTotalR), homeCx, curY + 90);
+      ctx.font = `700 14px ${fontStack}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(`總殘壘 ${homeTotalL}`, homeCx, curY + 123);
+      ctx.restore();
+
+      // 3. 每局得分與殘壘紀錄表（主客隊各自外框分組）
+      curY += heroH + gap;
+      ctx.save();
+      posterRoundRect(ctx, pad, curY, contentW, tableCardH, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // 卡片標題
+      ctx.font = `900 24px ${fontStack}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📝 每局得分與殘壘紀錄表', pad + tablePad, curY + tablePad + 16);
+
+      const innerX = pad + tablePad;
+      const innerW = contentW - tablePad * 2;
+      const teamColW = innings >= 9 ? 190 : 230;
+      const totalColW = innings >= 9 ? 104 : 124;
+      const inningColW = (innerW - teamColW - totalColW) / innings;
+      const runFs = innings >= 10 ? 28 : (innings >= 8 ? 32 : 38);
+
+      // 表頭列
+      const thY = curY + tablePad + 44;
+      posterRoundRect(ctx, innerX, thY, innerW, thH, 14);
+      ctx.fillStyle = '#1e293b';
+      ctx.fill();
+
+      // 表頭右側「總計」深色底
+      ctx.save();
+      posterRoundRect(ctx, innerX, thY, innerW, thH, 14);
+      ctx.clip();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(innerX + innerW - totalColW, thY, totalColW, thH);
+
+      // 目前局數表頭標示
+      const curInningX = innerX + teamColW + (g.currentInning - 1) * inningColW;
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(curInningX, thY, inningColW, thH);
+      ctx.restore();
+
+      ctx.font = `900 18px ${fontStack}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText('隊伍', innerX + 20, thY + thH / 2 + 1);
+
+      ctx.textAlign = 'center';
+      for (let i = 0; i < innings; i++) {
+        const cx = innerX + teamColW + (i + 0.5) * inningColW;
+        const isCur = (i + 1 === g.currentInning);
+        ctx.fillStyle = isCur ? '#78350f' : '#cbd5e1';
+        ctx.font = `900 ${innings >= 10 ? 15 : 17}px ${fontStack}`;
+        ctx.fillText(`${i + 1}局`, cx, thY + thH / 2 + 1);
+      }
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = `900 18px ${fontStack}`;
+      ctx.fillText('總計', innerX + innerW - totalColW / 2, thY + thH / 2 + 1);
+
+      // 輔助函式：繪製單一隊伍（得分＋殘壘框在一起的專屬卡片）
+      function drawTeamScoreBox(boxY, isAway, teamName, runsArr, lobArr, totalR, totalL) {
+        const frameColor = isAway ? '#10b981' : '#0ea5e9';
+        const nameBg = isAway ? '#ecfdf5' : '#f0f9ff';
+        const lobLabelBg = isAway ? '#f4fdf8' : '#f5fbff';
+        const lobLabelColor = isAway ? '#047857' : '#0369a1';
+        const dividerColor = isAway ? '#a7f3d0' : '#bae6fd';
+        const activeRunColor = isAway ? '#047857' : '#0369a1';
+        const totalRunBg = isAway ? '#059669' : '#0284c7';
+        const totalLobBg = isAway ? '#ecfdf5' : '#f0f9ff';
+        const totalLobColor = isAway ? '#065f46' : '#075985';
+        const icon = isAway ? '⚾' : '🏟️';
+
+        ctx.save();
+        posterRoundRect(ctx, innerX, boxY, innerW, boxH, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.clip();
+
+        // 隊名欄底色（上：得分列、下：殘壘列）
+        ctx.fillStyle = nameBg;
+        ctx.fillRect(innerX, boxY, teamColW, boxRunH);
+        ctx.fillStyle = lobLabelBg;
+        ctx.fillRect(innerX, boxY + boxRunH, teamColW, boxLobH);
+
+        // 殘壘列淡灰底色
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(innerX + teamColW, boxY + boxRunH, innerW - teamColW - totalColW, boxLobH);
+
+        // 總計欄底色
+        ctx.fillStyle = totalRunBg;
+        ctx.fillRect(innerX + innerW - totalColW, boxY, totalColW, boxRunH);
+        ctx.fillStyle = totalLobBg;
+        ctx.fillRect(innerX + innerW - totalColW, boxY + boxRunH, totalColW, boxLobH);
+
+        // 內部水平分隔線
+        ctx.beginPath();
+        ctx.moveTo(innerX, boxY + boxRunH);
+        ctx.lineTo(innerX + innerW - totalColW, boxY + boxRunH);
+        ctx.strokeStyle = dividerColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 內部垂直分隔線
+        ctx.beginPath();
+        ctx.moveTo(innerX + teamColW, boxY);
+        ctx.lineTo(innerX + teamColW, boxY + boxH);
+        ctx.strokeStyle = dividerColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let i = 1; i <= innings; i++) {
+          const lx = innerX + teamColW + i * inningColW;
+          ctx.moveTo(lx, boxY);
+          ctx.lineTo(lx, boxY + boxH);
+        }
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 隊伍名稱與「殘壘 (LOB)」
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `900 22px ${fontStack}`;
+        ctx.fillText(posterTruncateText(ctx, `${icon} ${teamName}`, teamColW - 28), innerX + 16, boxY + boxRunH / 2 + 1);
+
+        ctx.fillStyle = lobLabelColor;
+        ctx.font = `700 15px ${fontStack}`;
+        ctx.fillText('殘壘 (LOB)', innerX + 16, boxY + boxRunH + boxLobH / 2 + 1);
+
+        // 各局得分與殘壘數字
+        ctx.textAlign = 'center';
+        for (let i = 0; i < innings; i++) {
+          const cx = innerX + teamColW + (i + 0.5) * inningColW;
+          const rVal = runsArr[i] || 0;
+          const lVal = lobArr[i] || 0;
+
+          ctx.font = `900 ${runFs}px ${fontStack}`;
+          ctx.fillStyle = rVal > 0 ? activeRunColor : '#cbd5e1';
+          ctx.fillText(String(rVal), cx, boxY + boxRunH / 2 + 2);
+
+          ctx.font = `800 18px ${fontStack}`;
+          ctx.fillStyle = lVal > 0 ? '#b45309' : '#cbd5e1';
+          ctx.fillText(String(lVal), cx, boxY + boxRunH + boxLobH / 2 + 1);
+        }
+
+        // 總計得分與總殘壘
+        const totalCx = innerX + innerW - totalColW / 2;
+        ctx.font = `900 40px ${fontStack}`;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(String(totalR), totalCx, boxY + boxRunH / 2 + 2);
+
+        ctx.font = `800 19px ${fontStack}`;
+        ctx.fillStyle = totalLobColor;
+        ctx.fillText(String(totalL), totalCx, boxY + boxRunH + boxLobH / 2 + 1);
+        ctx.restore();
+
+        // 隊伍專屬外框線（將得分列與殘壘列框在一起）
+        ctx.save();
+        posterRoundRect(ctx, innerX, boxY, innerW, boxH, 16);
+        ctx.strokeStyle = frameColor;
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const awayBoxY = thY + thH + 14;
+      const homeBoxY = awayBoxY + boxH + 16;
+      drawTeamScoreBox(awayBoxY, true, awayName, g.awayRuns, g.awayLob, awayTotalR, awayTotalL);
+      drawTeamScoreBox(homeBoxY, false, homeName, g.homeRuns, g.homeLob, homeTotalR, homeTotalL);
+      ctx.restore();
+
+      // 4. 選配：本場換人與守備異動紀錄
+      if (scorePosterState.showLogs) {
+        const logY = curY + tableCardH + gap;
+        ctx.save();
+        posterRoundRect(ctx, pad, logY, contentW, logSectionH, 24);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.font = `900 22px ${fontStack}`;
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🔄 本場換人與守備異動紀錄', pad + tablePad, logY + 32);
+
+        if (logs.length === 0) {
+          ctx.font = `700 18px ${fontStack}`;
+          ctx.fillStyle = '#94a3b8';
+          ctx.textAlign = 'center';
+          ctx.fillText('尚未有換人或守備異動紀錄', pad + contentW / 2, logY + 56 + logRowH / 2);
+        } else {
+          logs.forEach((log, idx) => {
+            const ry = logY + 56 + idx * logRowH;
+            posterRoundRect(ctx, pad + tablePad, ry, innerW, logRowH - 8, 10);
+            ctx.fillStyle = '#f8fafc';
+            ctx.fill();
+
+            // 局數標籤
+            posterRoundRect(ctx, pad + tablePad + 10, ry + 5, 68, 24, 6);
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `800 13px ${fontStack}`;
+            ctx.textAlign = 'center';
+            ctx.fillText(log.inning || '', pad + tablePad + 44, ry + 18);
+
+            // 異動文字
+            ctx.fillStyle = '#334155';
+            ctx.font = `700 16px ${fontStack}`;
+            ctx.textAlign = 'left';
+            ctx.fillText(posterTruncateText(ctx, log.text || '', innerW - 160), pad + tablePad + 90, ry + 18);
+
+            // 時間
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = `700 13px ${fontStack}`;
+            ctx.textAlign = 'right';
+            ctx.fillText(log.time || '', pad + tablePad + innerW - 12, ry + 18);
+          });
+        }
+        ctx.restore();
+      }
+
+      return canvas.toDataURL('image/jpeg', 0.94);
+    }
+
+    function updateScorePosterPreviewImage() {
+      scorePosterState.dataUrl = generateScoreboardPosterDataUrl();
+      const img = document.getElementById('score-poster-preview-img');
+      if (img) img.src = scorePosterState.dataUrl;
+    }
+
+    function toggleScorePosterLogs(checked) {
+      scorePosterState.showLogs = !!checked;
+      updateScorePosterPreviewImage();
+    }
+
+    function onScorePosterTitleInput(val) {
+      scorePosterState.customTitle = val;
+      updateScorePosterPreviewImage();
+    }
+
+    function getScoreboardPosterFilename() {
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const away = getTeamDisplayName('AWAY').replace(/[\\/:*?"<>|]/g, '');
+      const home = getTeamDisplayName('HOME').replace(/[\\/:*?"<>|]/g, '');
+      return `樂樂棒球_計分表_${away}vs${home}_${stamp}.jpg`;
+    }
+
+    function downloadScoreboardPosterImage() {
+      if (!scorePosterState.dataUrl) return;
+      const link = document.createElement('a');
+      link.download = getScoreboardPosterFilename();
+      link.href = scorePosterState.dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast('📥 已開始下載計分表 JPG 圖片！', 'success');
+    }
+
+    async function shareScoreboardPosterImage() {
+      if (!scorePosterState.dataUrl) return;
+      try {
+        const res = await fetch(scorePosterState.dataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], getScoreboardPosterFilename(), { type: 'image/jpeg' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `${getTeamDisplayName('AWAY')} vs ${getTeamDisplayName('HOME')} 計分表`
+          });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      downloadScoreboardPosterImage();
+    }
+
+    function openScoreboardPosterModal() {
+      scorePosterState.customTitle = '';
+      scorePosterState.dataUrl = generateScoreboardPosterDataUrl();
+
+      openModal({
+        title: '📷 儲存計分與殘壘紀錄表圖片',
+        maxWidthClass: 'max-w-xl',
+        hideCancel: true,
+        confirmText: '關閉',
+        confirmColor: 'indigo',
+        bodyHtml: `
+          <div class="space-y-3">
+            <!-- 選配：附帶換人紀錄開關 + 自訂標題 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+              <label class="flex items-center gap-2 cursor-pointer text-xs font-black text-slate-700 select-none">
+                <input type="checkbox" ${scorePosterState.showLogs ? 'checked' : ''} onchange="toggleScorePosterLogs(this.checked)"
+                  class="w-4 h-4 accent-emerald-600 rounded" />
+                <span>🔄 附帶換人異動紀錄</span>
+              </label>
+              <input type="text" value="${escapeHtml(scorePosterState.customTitle)}" oninput="onScorePosterTitleInput(this.value)"
+                placeholder="自訂圖片標題（可留空）" maxlength="24"
+                class="flex-1 min-w-[140px] max-w-[220px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+
+            <!-- 高畫質 JPG 預覽圖 -->
+            <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner">
+              <img id="score-poster-preview-img" src="${scorePosterState.dataUrl}" alt="樂樂棒球計分與殘壘紀錄表"
+                style="-webkit-touch-callout: default; user-select: auto;"
+                class="w-full h-auto block" />
+            </div>
+
+            <!-- 快捷下載與分享按鈕 -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" onclick="downloadScoreboardPosterImage()"
+                class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📥</span><span>下載 JPG 圖片</span>
+              </button>
+              <button type="button" onclick="shareScoreboardPosterImage()"
+                class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📤</span><span>分享給群組</span>
+              </button>
+            </div>
+          </div>
+        `
+      });
     }
 
     /*************************************************************************
