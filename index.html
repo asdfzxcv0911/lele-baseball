@@ -510,9 +510,15 @@
         <!-- 左欄：打擊順序 (Batting Order) -->
         <div id="offense-panel" class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 sm:p-4 order-2 lg:order-1">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="font-black text-slate-800 text-base flex items-center gap-1.5">
-              <span>🏏</span> 打擊順序
-            </h2>
+            <div class="flex items-center gap-1.5">
+              <h2 class="font-black text-slate-800 text-base flex items-center gap-1.5">
+                <span>🏏</span> 打擊順序
+              </h2>
+              <button type="button" onclick="openLineupPosterModal('LINEUP')" title="將打擊順序或攻守陣容存成圖片"
+                class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold transition active:scale-95 flex items-center gap-0.5">
+                <span>📷</span><span>存圖</span>
+              </button>
+            </div>
             <!-- 目前輪到哪一棒快速推進 -->
             <div class="flex items-center gap-1.5">
               <button onclick="prevBatter()" title="上一棒" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">◀</button>
@@ -534,9 +540,15 @@
           <!-- 視覺化互動棒球場 -->
           <div id="defense-field-card" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-2.5 sm:p-4">
             <div class="flex items-center justify-between gap-2 mb-2.5 px-0.5">
-              <h2 class="font-black text-slate-800 text-sm sm:text-base flex items-center gap-1.5">
-                <span>🏟️</span> 守備陣形圖
-              </h2>
+              <div class="flex items-center gap-1.5">
+                <h2 class="font-black text-slate-800 text-sm sm:text-base flex items-center gap-1.5">
+                  <span>🏟️</span> 守備陣形圖
+                </h2>
+                <button type="button" onclick="openLineupPosterModal('FIELD')" title="將守備陣形或攻守陣容存成圖片"
+                  class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold transition active:scale-95 flex items-center gap-0.5">
+                  <span>📷</span><span>存圖</span>
+                </button>
+              </div>
               <!-- 精簡圖例 -->
               <div class="flex items-center gap-2 sm:gap-2.5 text-[10px] sm:text-[11px] font-bold shrink-0">
                 <span class="flex items-center gap-1 text-emerald-700"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>擅長</span>
@@ -5644,6 +5656,785 @@
           </details>
         `
       });
+    }
+
+    /*************************************************************************
+     * 攻守陣容圖片產生器（純原生 Canvas PNG：手機長按可存相簿、免外掛不跑版）
+     *************************************************************************/
+    const posterState = {
+      mode: 'FIELD',       // 'FIELD' | 'COMBO' | 'LINEUP'
+      showBench: false,    // 是否於底部附加板凳待命名單
+      customTitle: '',
+      dataUrl: ''
+    };
+
+    // 繪製圓角矩形路徑（相容各版本 iOS Safari 與 Android 瀏覽器）
+    function posterRoundRect(ctx, x, y, w, h, r) {
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    }
+
+    // 取得目前可用的板凳待命球員清單（與畫面規則一致）
+    function getPosterBenchPlayers() {
+      const notInCur = state.roster.filter(s => !isPlayerActive(s.id) && !isPlayerSubbedOut(s.id));
+      return state.dualSquadMode
+        ? notInCur.filter(s => !isPlayerInOtherSquad(s.id))
+        : notInCur;
+    }
+
+    // 在 Canvas 指定矩形內繪製高解析度綠色棒球場與守備節點
+    function drawPosterFieldSection(ctx, fx, fy, fw, fh) {
+      const sq = curSquad();
+      const activePos = getActivePositions();
+      const sx = fw / 500;
+      const sy = fh / 430;
+
+      ctx.save();
+      posterRoundRect(ctx, fx, fy, fw, fh, 24);
+      ctx.clip();
+
+      // 1. 界外深綠草皮底色
+      ctx.fillStyle = '#175e30';
+      ctx.fillRect(fx, fy, fw, fh);
+
+      // 2. 扇形外野主草皮 + 斜向草皮條紋
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 385 * sy);
+      ctx.lineTo(fx + 15 * sx, fy + 160 * sy);
+      ctx.arc(fx + 250 * sx, fy + 385 * sy, 324 * sx, Math.PI * 1.24, Math.PI * 1.76, false);
+      ctx.closePath();
+      ctx.fillStyle = '#238644';
+      ctx.fill();
+      ctx.clip();
+
+      // 斜紋草皮條紋
+      ctx.save();
+      ctx.translate(fx + fw / 2, fy + fh / 2);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#28944c';
+      for (let i = -fw; i < fw; i += 44) {
+        ctx.fillRect(i, -fw, 22, fw * 2);
+      }
+      ctx.restore();
+
+      // 球場光暈層次
+      const grad = ctx.createRadialGradient(fx + 250 * sx, fy + 365 * sy, 20, fx + 250 * sx, fy + 365 * sy, 380 * sx);
+      grad.addColorStop(0, 'rgba(52, 211, 153, 0.16)');
+      grad.addColorStop(1, 'rgba(6, 78, 59, 0.30)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.restore();
+
+      // 3. 外野警戒紅土弧線與全壘打黃色虛線牆
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(fx + 250 * sx, fy + 385 * sy, 308 * sx, Math.PI * 1.245, Math.PI * 1.755, false);
+      ctx.strokeStyle = 'rgba(200, 141, 85, 0.72)';
+      ctx.lineWidth = 14 * sx;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(fx + 250 * sx, fy + 385 * sy, 321 * sx, Math.PI * 1.242, Math.PI * 1.758, false);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 4 * sx;
+      ctx.setLineDash([12 * sx, 6 * sx]);
+      ctx.stroke();
+      ctx.restore();
+
+      // 4. 內野紅土扇形區
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 398 * sy);
+      ctx.lineTo(fx + 118 * sx, fy + 266 * sy);
+      ctx.arc(fx + 250 * sx, fy + 398 * sy, 186 * sx, Math.PI * 1.25, Math.PI * 1.75, false);
+      ctx.closePath();
+      ctx.fillStyle = '#d49b63';
+      ctx.fill();
+      ctx.strokeStyle = '#b97f48';
+      ctx.lineWidth = 2 * sx;
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. 內野草皮鑽石
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 352 * sy);
+      ctx.lineTo(fx + 332 * sx, fy + 270 * sy);
+      ctx.lineTo(fx + 250 * sx, fy + 188 * sy);
+      ctx.lineTo(fx + 168 * sx, fy + 270 * sy);
+      ctx.closePath();
+      ctx.fillStyle = '#28944c';
+      ctx.fill();
+      ctx.strokeStyle = '#1e753b';
+      ctx.lineWidth = 1.5 * sx;
+      ctx.stroke();
+
+      // 6. 白色邊線（一壘線與三壘線）
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 382 * sy);
+      ctx.lineTo(fx + 18 * sx, fy + 163 * sy);
+      ctx.moveTo(fx + 250 * sx, fy + 382 * sy);
+      ctx.lineTo(fx + 482 * sx, fy + 163 * sy);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.lineWidth = 2.6 * sx;
+      ctx.stroke();
+
+      // 7. 跑壘虛線
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 380 * sy);
+      ctx.lineTo(fx + 356 * sx, fy + 274 * sy);
+      ctx.lineTo(fx + 250 * sx, fy + 168 * sy);
+      ctx.lineTo(fx + 144 * sx, fy + 274 * sy);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 2 * sx;
+      ctx.setLineDash([5 * sx, 5 * sx]);
+      ctx.stroke();
+      ctx.restore();
+
+      // 8. 投手丘與投手板
+      ctx.beginPath();
+      ctx.arc(fx + 250 * sx, fy + 274 * sy, 20 * sx, 0, Math.PI * 2);
+      ctx.fillStyle = '#d49b63';
+      ctx.fill();
+      ctx.strokeStyle = '#b97f48';
+      ctx.lineWidth = 1.5 * sx;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(fx + 242 * sx, fy + 272 * sy, 16 * sx, 4 * sy);
+
+      // 9. 本壘圓與本壘板
+      ctx.beginPath();
+      ctx.arc(fx + 250 * sx, fy + 382 * sy, 24 * sx, 0, Math.PI * 2);
+      ctx.fillStyle = '#d49b63';
+      ctx.fill();
+      ctx.strokeStyle = '#b97f48';
+      ctx.lineWidth = 1.5 * sx;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(fx + 250 * sx, fy + 390 * sy);
+      ctx.lineTo(fx + 257 * sx, fy + 384 * sy);
+      ctx.lineTo(fx + 257 * sx, fy + 377 * sy);
+      ctx.lineTo(fx + 243 * sx, fy + 377 * sy);
+      ctx.lineTo(fx + 243 * sx, fy + 384 * sy);
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.2 * sx;
+      ctx.stroke();
+
+      // 10. 一、二、三壘包
+      [[356, 274], [250, 168], [144, 274]].forEach(([bx, by]) => {
+        ctx.save();
+        ctx.translate(fx + bx * sx, fy + by * sy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.2 * sx;
+        const bSize = 14 * sx;
+        ctx.fillRect(-bSize / 2, -bSize / 2, bSize, bSize);
+        ctx.strokeRect(-bSize / 2, -bSize / 2, bSize, bSize);
+        ctx.restore();
+      });
+
+      // 11. 繪製各守備位置統一尺寸卡片
+      const cardW = 166;
+      const cardH = 84;
+      const fontStack = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+
+      activePos.forEach(pos => {
+        const meta = POSITIONS_META[pos];
+        const pid = sq.defense[pos];
+        const stu = getStudentById(pid);
+        const batIdx = pid ? getStudentLineupIdx(pid) : -1;
+        const capable = stu ? isStudentCapable(stu, pos) : true;
+        const isFemale = stu && stu.gender === '女';
+
+        const cx = fx + (meta.x / 100) * fw;
+        const cy = fy + (meta.y / 100) * fh;
+        const x = cx - cardW / 2;
+        const y = cy - cardH / 2;
+
+        // 卡片陰影與本體
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 4;
+        posterRoundRect(ctx, x, y, cardW, cardH, 16);
+        if (!stu) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        } else if (capable) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        } else {
+          ctx.fillStyle = 'rgba(255, 251, 235, 0.97)';
+        }
+        ctx.fill();
+        ctx.restore();
+
+        // 卡片外框
+        ctx.save();
+        posterRoundRect(ctx, x, y, cardW, cardH, 16);
+        if (!stu) {
+          ctx.setLineDash([7, 5]);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        } else {
+          ctx.strokeStyle = capable ? '#10b981' : '#f59e0b';
+        }
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.restore();
+
+        // 跨位右上角驚嘆號角標
+        if (stu && !capable) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x + cardW - 2, y + 2, 13, 0, Math.PI * 2);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `900 15px ${fontStack}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('!', x + cardW - 2, y + 3);
+          ctx.restore();
+        }
+
+        // 上排：守位中文名稱 + 棒次小標籤
+        ctx.save();
+        ctx.textBaseline = 'middle';
+        ctx.font = `800 18px ${fontStack}`;
+        const posLabel = meta.name;
+        const posW = ctx.measureText(posLabel).width;
+
+        if (batIdx !== -1) {
+          const batText = `${batIdx + 1}棒`;
+          ctx.font = `900 15px ${fontStack}`;
+          const batTextW = ctx.measureText(batText).width;
+          const badgeW = batTextW + 14;
+          const badgeH = 22;
+          const gap = 6;
+          const totalTopW = posW + gap + badgeW;
+          const startX = cx - totalTopW / 2;
+
+          ctx.font = `800 18px ${fontStack}`;
+          ctx.fillStyle = stu ? '#64748b' : '#6ee7b7';
+          ctx.textAlign = 'left';
+          ctx.fillText(posLabel, startX, y + 24);
+
+          posterRoundRect(ctx, startX + posW + gap, y + 24 - badgeH / 2, badgeW, badgeH, 6);
+          ctx.fillStyle = '#1e293b';
+          ctx.fill();
+          ctx.fillStyle = '#fcd34d';
+          ctx.font = `900 14px ${fontStack}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(batText, startX + posW + gap + badgeW / 2, y + 24.5);
+        } else {
+          ctx.fillStyle = stu ? '#64748b' : '#6ee7b7';
+          ctx.textAlign = 'center';
+          ctx.fillText(posLabel, cx, y + 24);
+        }
+
+        // 下排：女生粉紅圓點 + 學生姓名（依字數微調字級確保不溢出）
+        if (stu) {
+          const nameText = stu.name || '';
+          const nameFs = nameText.length >= 4 ? 22 : 25;
+          ctx.font = `900 ${nameFs}px ${fontStack}`;
+          const nameW = ctx.measureText(nameText).width;
+          const dotSize = isFemale ? 11 : 0;
+          const dotGap = isFemale ? 7 : 0;
+          const totalNameW = dotSize + dotGap + nameW;
+          const startNameX = cx - totalNameW / 2;
+
+          if (isFemale) {
+            ctx.beginPath();
+            ctx.arc(startNameX + dotSize / 2, y + 58, dotSize / 2, 0, Math.PI * 2);
+            ctx.fillStyle = '#ec4899';
+            ctx.fill();
+          }
+
+          ctx.fillStyle = capable ? '#0f172a' : '#451a03';
+          ctx.textAlign = 'left';
+          ctx.fillText(nameText, startNameX + dotSize + dotGap, y + 59);
+        } else {
+          ctx.font = `700 21px ${fontStack}`;
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+          ctx.textAlign = 'center';
+          ctx.fillText('空缺', cx, y + 58);
+        }
+        ctx.restore();
+      });
+
+      ctx.restore();
+
+      // 球場外框線
+      ctx.save();
+      posterRoundRect(ctx, fx, fy, fw, fh, 24);
+      ctx.strokeStyle = 'rgba(6, 95, 70, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 繪製進攻打擊順序區（COMBO 採雙欄緊湊排版；LINEUP 採單欄大字清晰排版）
+    function drawPosterLineupSection(ctx, x, y, w, isTwoCol) {
+      const sq = curSquad();
+      const fontStack = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+      const count = state.fieldSize;
+      const rows = isTwoCol ? Math.ceil(count / 2) : count;
+      const rowH = isTwoCol ? 64 : 74;
+      const rowGap = 12;
+      const padX = 24;
+      const headerH = 54;
+      const sectionH = headerH + rows * rowH + Math.max(0, rows - 1) * rowGap + 24;
+
+      // 區塊白底卡片
+      ctx.save();
+      posterRoundRect(ctx, x, y, w, sectionH, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+
+      // 標題
+      ctx.save();
+      ctx.font = `900 24px ${fontStack}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🏏 進攻打擊順序', x + padX, y + 32);
+      ctx.restore();
+
+      const innerW = w - padX * 2;
+      const colGap = 16;
+      const colW = isTwoCol ? (innerW - colGap) / 2 : innerW;
+
+      for (let i = 0; i < count; i++) {
+        const colIdx = isTwoCol ? Math.floor(i / rows) : 0;
+        const rowIdx = isTwoCol ? (i % rows) : i;
+        const rx = x + padX + colIdx * (colW + colGap);
+        const ry = y + headerH + rowIdx * (rowH + rowGap);
+
+        const pid = sq.lineup[i];
+        const stu = getStudentById(pid);
+        const pos = pid ? getStudentDefensePos(pid) : null;
+        const capable = (stu && pos) ? isStudentCapable(stu, pos) : true;
+        const isFemale = stu && stu.gender === '女';
+
+        // 單列背景框
+        ctx.save();
+        posterRoundRect(ctx, rx, ry, colW, rowH, 14);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 棒次編號方塊
+        const badgeSize = isTwoCol ? 40 : 46;
+        posterRoundRect(ctx, rx + 12, ry + (rowH - badgeSize) / 2, badgeSize, badgeSize, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 ${isTwoCol ? 20 : 22}px ${fontStack}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), rx + 12 + badgeSize / 2, ry + rowH / 2 + 1);
+
+        const textX = rx + 12 + badgeSize + 14;
+        if (stu) {
+          // 背號標籤
+          const numText = formatJerseyNumber(stu.number) || '--';
+          ctx.font = `900 ${isTwoCol ? 15 : 17}px ${fontStack}`;
+          const numBoxW = isTwoCol ? 40 : 46;
+          const numBoxH = isTwoCol ? 26 : 30;
+          posterRoundRect(ctx, textX, ry + (rowH - numBoxH) / 2, numBoxW, numBoxH, 7);
+          ctx.fillStyle = '#334155';
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.fillText(numText, textX + numBoxW / 2, ry + rowH / 2 + 1);
+
+          // 學生姓名
+          const nameX = textX + numBoxW + 12;
+          ctx.font = `900 ${isTwoCol ? 22 : 26}px ${fontStack}`;
+          ctx.fillStyle = '#0f172a';
+          ctx.textAlign = 'left';
+          ctx.fillText(stu.name, nameX, ry + rowH / 2 + 1);
+          const nameW = ctx.measureText(stu.name).width;
+
+          // 性別標籤
+          const gX = nameX + nameW + 10;
+          const gW = isTwoCol ? 30 : 34;
+          const gH = isTwoCol ? 24 : 28;
+          posterRoundRect(ctx, gX, ry + (rowH - gH) / 2, gW, gH, 7);
+          ctx.fillStyle = isFemale ? '#fce7f3' : '#dbeafe';
+          ctx.fill();
+          ctx.fillStyle = isFemale ? '#be185d' : '#1d4ed8';
+          ctx.font = `800 ${isTwoCol ? 14 : 16}px ${fontStack}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(stu.gender || '男', gX + gW / 2, ry + rowH / 2 + 1);
+
+          // 右側守備位置標籤
+          if (pos) {
+            const posText = isTwoCol ? POSITIONS_META[pos].name : `${POSITIONS_META[pos].name} (${pos})`;
+            ctx.font = `900 ${isTwoCol ? 16 : 18}px ${fontStack}`;
+            const pTextW = ctx.measureText(posText).width;
+            const pBoxW = pTextW + 22;
+            const pBoxH = isTwoCol ? 34 : 38;
+            const pBoxX = rx + colW - pBoxW - 12;
+            const pBoxY = ry + (rowH - pBoxH) / 2;
+
+            posterRoundRect(ctx, pBoxX, pBoxY, pBoxW, pBoxH, 10);
+            ctx.fillStyle = capable ? '#ecfdf5' : '#fef3c7';
+            ctx.fill();
+            ctx.strokeStyle = capable ? '#a7f3d0' : '#fcd34d';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = capable ? '#047857' : '#92400e';
+            ctx.textAlign = 'center';
+            ctx.fillText(posText, pBoxX + pBoxW / 2, ry + rowH / 2 + 1);
+          }
+        } else {
+          ctx.font = `700 ${isTwoCol ? 18 : 20}px ${fontStack}`;
+          ctx.fillStyle = '#94a3b8';
+          ctx.textAlign = 'left';
+          ctx.fillText('（空缺棒次）', textX, ry + rowH / 2 + 1);
+        }
+        ctx.restore();
+      }
+
+      return sectionH;
+    }
+
+    // 繪製板凳待命名單區（當使用者勾選「顯示板凳待命」時附加）
+    function drawPosterBenchSection(ctx, x, y, w, benchPlayers) {
+      const fontStack = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+      const cols = 4;
+      const padX = 24;
+      const chipGap = 12;
+      const chipH = 48;
+      const headerH = 52;
+      const rows = Math.max(1, Math.ceil(benchPlayers.length / cols));
+      const sectionH = headerH + rows * chipH + Math.max(0, rows - 1) * chipGap + 22;
+
+      ctx.save();
+      posterRoundRect(ctx, x, y, w, sectionH, 24);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      const femaleBench = benchPlayers.filter(s => s.gender === '女').length;
+      ctx.font = `900 22px ${fontStack}`;
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🪑 板凳待命名單（${benchPlayers.length}人・女${femaleBench}）`, x + padX, y + 30);
+
+      if (benchPlayers.length === 0) {
+        ctx.font = `700 18px ${fontStack}`;
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.fillText('目前無待命球員', x + w / 2, y + headerH + chipH / 2);
+      } else {
+        const innerW = w - padX * 2;
+        const chipW = (innerW - chipGap * (cols - 1)) / cols;
+
+        benchPlayers.forEach((stu, idx) => {
+          const r = Math.floor(idx / cols);
+          const c = idx % cols;
+          const cx = x + padX + c * (chipW + chipGap);
+          const cy = y + headerH + r * (chipH + chipGap);
+          const isFemale = stu.gender === '女';
+
+          posterRoundRect(ctx, cx, cy, chipW, chipH, 12);
+          ctx.fillStyle = isFemale ? '#fdf2f8' : '#f8fafc';
+          ctx.fill();
+          ctx.strokeStyle = isFemale ? '#fbcfe8' : '#e2e8f0';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // 背號
+          const numText = formatJerseyNumber(stu.number) || '--';
+          posterRoundRect(ctx, cx + 10, cy + 11, 36, 26, 6);
+          ctx.fillStyle = '#1e293b';
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `900 14px ${fontStack}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(numText, cx + 28, cy + 25);
+
+          // 姓名
+          ctx.fillStyle = '#0f172a';
+          ctx.font = `900 19px ${fontStack}`;
+          ctx.textAlign = 'left';
+          ctx.fillText(stu.name, cx + 54, cy + 25);
+
+          // 性別標記
+          ctx.fillStyle = isFemale ? '#be185d' : '#2563eb';
+          ctx.font = `800 14px ${fontStack}`;
+          ctx.textAlign = 'right';
+          ctx.fillText(stu.gender || '男', cx + chipW - 12, cy + 25);
+        });
+      }
+      ctx.restore();
+      return sectionH;
+    }
+
+    // 組合並輸出高解析度 PNG Data URL
+    function generateLineupPosterDataUrl() {
+      const sq = curSquad();
+      const mode = posterState.mode;
+      const showBench = posterState.showBench;
+      const benchPlayers = showBench ? getPosterBenchPlayers() : [];
+
+      const W = 1080;
+      const pad = 36;
+      const contentW = W - pad * 2;
+      const headerH = 104;
+      const gap = 24;
+
+      // 先精準計算各區塊高度
+      const includeField = (mode === 'FIELD' || mode === 'COMBO');
+      const includeLineup = (mode === 'LINEUP' || mode === 'COMBO');
+      const fieldH = includeField ? Math.round(contentW * (430 / 500)) : 0;
+
+      const isTwoCol = (mode === 'COMBO');
+      const lineupRows = isTwoCol ? Math.ceil(state.fieldSize / 2) : state.fieldSize;
+      const lineupH = includeLineup
+        ? (54 + lineupRows * (isTwoCol ? 64 : 74) + Math.max(0, lineupRows - 1) * 12 + 24)
+        : 0;
+
+      const benchRows = Math.max(1, Math.ceil(benchPlayers.length / 4));
+      const benchH = showBench ? (52 + benchRows * 48 + Math.max(0, benchRows - 1) * 12 + 22) : 0;
+
+      let totalH = headerH + pad;
+      if (includeField) totalH += fieldH + gap;
+      if (includeLineup) totalH += lineupH + gap;
+      if (showBench) totalH += benchH + gap;
+      totalH += 14; // 底部留白
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = totalH;
+      const ctx = canvas.getContext('2d');
+      const fontStack = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+
+      // 整體底色
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, W, totalH);
+
+      // 頂部深色標題橫幅
+      const hGrad = ctx.createLinearGradient(0, 0, W, headerH);
+      hGrad.addColorStop(0, '#0f172a');
+      hGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = hGrad;
+      ctx.fillRect(0, 0, W, headerH);
+
+      const modeDefaultTitle = mode === 'FIELD'
+        ? `${squadLabelPrefix()}守備陣形圖`
+        : mode === 'LINEUP'
+          ? `${squadLabelPrefix()}進攻打擊順序`
+          : `${squadLabelPrefix()}攻守先發陣容`;
+      const titleText = (posterState.customTitle || '').trim() || `⚾ ${modeDefaultTitle}`;
+
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 34px ${fontStack}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(titleText, pad, 42);
+
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `700 18px ${fontStack}`;
+      ctx.fillText(dateStr, pad, 78);
+
+      // 右側賽制與女生人數徽章
+      const fCount = getSquadFemaleCount(sq);
+      const badge2Text = `👧 女生 ${fCount} 人`;
+      const badge1Text = `${state.fieldSize}人制`;
+      ctx.font = `900 19px ${fontStack}`;
+      const b2W = ctx.measureText(badge2Text).width + 28;
+      const b1W = ctx.measureText(badge1Text).width + 26;
+      const bH = 38;
+      const bY = (headerH - bH) / 2;
+
+      posterRoundRect(ctx, W - pad - b2W, bY, b2W, bH, 12);
+      ctx.fillStyle = '#ec4899';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(badge2Text, W - pad - b2W / 2, bY + bH / 2 + 1);
+
+      posterRoundRect(ctx, W - pad - b2W - 12 - b1W, bY, b1W, bH, 12);
+      ctx.fillStyle = '#10b981';
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(badge1Text, W - pad - b2W - 12 - b1W / 2, bY + bH / 2 + 1);
+      ctx.restore();
+
+      // 依序繪製主內容區塊
+      let curY = headerH + pad;
+      if (includeField) {
+        drawPosterFieldSection(ctx, pad, curY, contentW, fieldH);
+        curY += fieldH + gap;
+      }
+      if (includeLineup) {
+        const usedH = drawPosterLineupSection(ctx, pad, curY, contentW, isTwoCol);
+        curY += usedH + gap;
+      }
+      if (showBench) {
+        drawPosterBenchSection(ctx, pad, curY, contentW, benchPlayers);
+      }
+
+      return canvas.toDataURL('image/png');
+    }
+
+    function updatePosterPreviewImage() {
+      posterState.dataUrl = generateLineupPosterDataUrl();
+      const img = document.getElementById('poster-preview-img');
+      if (img) img.src = posterState.dataUrl;
+
+      ['FIELD', 'COMBO', 'LINEUP'].forEach(m => {
+        const btn = document.getElementById(`btn-poster-mode-${m}`);
+        if (!btn) return;
+        const active = posterState.mode === m;
+        btn.className = active
+          ? 'flex-1 py-2 px-2 rounded-lg text-xs font-black transition bg-slate-900 text-white shadow-sm'
+          : 'flex-1 py-2 px-2 rounded-lg text-xs font-bold transition text-slate-600 hover:bg-slate-200/70';
+      });
+    }
+
+    function setPosterMode(mode) {
+      posterState.mode = mode;
+      updatePosterPreviewImage();
+    }
+
+    function togglePosterBench(checked) {
+      posterState.showBench = !!checked;
+      updatePosterPreviewImage();
+    }
+
+    function onPosterTitleInput(val) {
+      posterState.customTitle = val;
+      updatePosterPreviewImage();
+    }
+
+    function downloadPosterImage() {
+      if (!posterState.dataUrl) return;
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const modeName = posterState.mode === 'FIELD' ? '守備陣形' : posterState.mode === 'LINEUP' ? '打擊順序' : '攻守陣容';
+      const link = document.createElement('a');
+      link.download = `樂樂棒球_${modeName}_${stamp}.png`;
+      link.href = posterState.dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast('📥 已開始下載高畫質陣容圖片！', 'success');
+    }
+
+    async function sharePosterImage() {
+      if (!posterState.dataUrl) return;
+      try {
+        const res = await fetch(posterState.dataUrl);
+        const blob = await res.blob();
+        const modeName = posterState.mode === 'FIELD' ? '守備陣形' : posterState.mode === 'LINEUP' ? '打擊順序' : '攻守陣容';
+        const file = new File([blob], `樂樂棒球_${modeName}.png`, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `樂樂棒球${modeName}`
+          });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      downloadPosterImage();
+    }
+
+    function openLineupPosterModal(initialMode = 'FIELD') {
+      posterState.mode = ['FIELD', 'COMBO', 'LINEUP'].includes(initialMode) ? initialMode : 'FIELD';
+      posterState.customTitle = '';
+      posterState.dataUrl = generateLineupPosterDataUrl();
+
+      openModal({
+        title: '📷 儲存攻守陣容圖片',
+        maxWidthClass: 'max-w-xl',
+        hideCancel: true,
+        confirmText: '關閉',
+        confirmColor: 'indigo',
+        bodyHtml: `
+          <div class="space-y-3">
+            <!-- 版型切換列 -->
+            <div class="grid grid-cols-3 bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
+              <button type="button" id="btn-poster-mode-FIELD" onclick="setPosterMode('FIELD')">🏟️ 僅守備圖</button>
+              <button type="button" id="btn-poster-mode-COMBO" onclick="setPosterMode('COMBO')">🏟️+🏏 攻守合一</button>
+              <button type="button" id="btn-poster-mode-LINEUP" onclick="setPosterMode('LINEUP')">🏏 僅打序表</button>
+            </div>
+
+            <!-- 選配：板凳開關 + 自訂標題 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+              <label class="flex items-center gap-2 cursor-pointer text-xs font-black text-slate-700 select-none">
+                <input type="checkbox" ${posterState.showBench ? 'checked' : ''} onchange="togglePosterBench(this.checked)"
+                  class="w-4 h-4 accent-emerald-600 rounded" />
+                <span>🪑 顯示板凳待命名單</span>
+              </label>
+              <input type="text" value="${escapeHtml(posterState.customTitle)}" oninput="onPosterTitleInput(this.value)"
+                placeholder="自訂圖片標題（可留空）" maxlength="24"
+                class="flex-1 min-w-[140px] max-w-[220px] px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+
+            <!-- 高畫質 PNG 預覽圖（手機直接長按即可儲存到相簿） -->
+            <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 shadow-inner">
+              <img id="poster-preview-img" src="${posterState.dataUrl}" alt="樂樂棒球攻守陣容圖"
+                style="-webkit-touch-callout: default; user-select: auto;"
+                class="w-full h-auto block" />
+            </div>
+
+            <div class="text-center text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl py-1.5 px-3">
+              📱 手機／平板可直接「長按上方圖片」儲存到相簿，或點下方按鈕下載／分享
+            </div>
+
+            <!-- 快捷下載與分享按鈕 -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" onclick="downloadPosterImage()"
+                class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📥</span><span>下載 PNG 圖片</span>
+              </button>
+              <button type="button" onclick="sharePosterImage()"
+                class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📤</span><span>分享給群組</span>
+              </button>
+            </div>
+          </div>
+        `
+      });
+
+      updatePosterPreviewImage();
     }
 
     /*************************************************************************
