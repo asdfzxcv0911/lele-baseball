@@ -8075,6 +8075,14 @@
         s => !onFieldIdSet.has(s.id) && (isPlayerSubbedOut(s.id) || isOverlapLocked(s.id))
       );
 
+      // 版本 A 精簡顯示小元件：英文守位代碼標籤與女生粉紅小圓點
+      const renderPosCodeTag = (posCode, colorCls) => posCode
+        ? `<span class="px-1 py-0.5 rounded text-[10px] font-black leading-none shrink-0 ${colorCls}">${escapeHtml(posCode)}</span>`
+        : '';
+      const renderCompactName = (stu, fallback = '(空缺)') => stu
+        ? `${stu.gender === '女' ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-pink-500 shrink-0" title="女生"></span>' : ''}<span>${escapeHtml(stu.name)}</span>`
+        : `<span class="opacity-60">${fallback}</span>`;
+
       // 步驟清單 HTML
       const stepsHtml = ctx.steps.length === 0
         ? `<div class="text-center py-6 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-xs text-slate-400">
@@ -8089,18 +8097,19 @@
               const inStu = getStudentById(step.inPlayerId);
               const outPos = getSimPos(step.outPlayerId);
               const targetPos = step.targetPos && POSITIONS_META[step.targetPos] ? step.targetPos : '';
-              const targetPosName = targetPos ? POSITIONS_META[targetPos].name : '';
+              const inPos = targetPos || outPos;
 
               let linkedShiftHtml = '';
               if (targetPos && outPos && targetPos !== outPos) {
                 const displacedPid = simDefense[targetPos] || null;
-                const displacedStu = (displacedPid && displacedPid !== step.outPlayerId)
+                const displacedStu = (displacedPid && displacedPid !== step.outPlayerId && displacedPid !== step.inPlayerId)
                   ? getStudentById(displacedPid)
                   : null;
                 if (displacedStu) {
                   linkedShiftHtml = `
-                    <span class="text-slate-400">➕</span>
-                    <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">🔄 ${escapeHtml(displacedStu.name)} 改守 ${POSITIONS_META[outPos].name}</span>
+                    <span class="inline-flex items-center gap-1 ml-1.5 text-amber-800 shrink-0">
+                      <span>🔄</span>${renderPosCodeTag(outPos, 'bg-amber-50 text-amber-800 border border-amber-200')}${renderCompactName(displacedStu)}
+                    </span>
                   `;
                 }
                 simDefense[targetPos] = step.inPlayerId || null;
@@ -8112,17 +8121,18 @@
               }
 
               summaryHtml = `
-                <div class="flex flex-wrap items-center gap-1.5 text-xs font-black">
-                  <span class="text-rose-600">⬇️ ${outStu ? `${escapeHtml(outStu.name)}(${outStu.gender})` : '(已刪除球員)'}</span>
-                  <span class="text-slate-400">➔</span>
-                  <span class="text-emerald-700">⬆️ ${inStu ? `${escapeHtml(inStu.name)}(${inStu.gender})` : '(已刪除球員)'}</span>
-                  ${targetPosName ? `<span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">改守 ${targetPosName}</span>` : ''}
+                <div class="flex items-center flex-nowrap gap-1 text-xs font-black whitespace-nowrap overflow-x-auto no-scrollbar">
+                  <span class="inline-flex items-center gap-0.5 text-rose-600 shrink-0">
+                    <span>⬇️</span>${renderPosCodeTag(outPos, 'bg-rose-50 text-rose-700 border border-rose-200')}${renderCompactName(outStu, '(已刪除)')}
+                  </span>
+                  <span class="text-slate-400 shrink-0">➔</span>
+                  <span class="inline-flex items-center gap-0.5 text-emerald-700 shrink-0">
+                    <span>⬆️</span>${renderPosCodeTag(inPos, 'bg-emerald-50 text-emerald-700 border border-emerald-200')}${renderCompactName(inStu, '(已刪除)')}
+                  </span>
                   ${linkedShiftHtml}
                 </div>
               `;
             } else {
-              const metaA = POSITIONS_META[step.posA];
-              const metaB = POSITIONS_META[step.posB];
               const pidA = simDefense[step.posA] || null;
               const pidB = simDefense[step.posB] || null;
               const stuA = getStudentById(pidA);
@@ -8132,10 +8142,14 @@
                 simDefense[step.posB] = pidA;
               }
               summaryHtml = `
-                <div class="flex flex-wrap items-center gap-1.5 text-xs font-black text-slate-800">
-                  <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">${metaA ? metaA.name : step.posA}${stuA ? `・${escapeHtml(stuA.name)}` : ''}</span>
-                  <span class="text-slate-400">⇄</span>
-                  <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">${metaB ? metaB.name : step.posB}${stuB ? `・${escapeHtml(stuB.name)}` : ''}</span>
+                <div class="flex items-center flex-nowrap gap-1 text-xs font-black text-slate-800 whitespace-nowrap overflow-x-auto no-scrollbar">
+                  <span class="inline-flex items-center gap-0.5 shrink-0">
+                    <span>🔄</span>${renderPosCodeTag(step.posA, 'bg-sky-50 text-sky-800 border border-sky-200')}${renderCompactName(stuA, '空缺')}
+                  </span>
+                  <span class="text-slate-400 shrink-0">⇄</span>
+                  <span class="inline-flex items-center gap-0.5 shrink-0">
+                    ${renderPosCodeTag(step.posB, 'bg-sky-50 text-sky-800 border border-sky-200')}${renderCompactName(stuB, '空缺')}
+                  </span>
                 </div>
               `;
             }
