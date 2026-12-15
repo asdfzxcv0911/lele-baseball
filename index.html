@@ -595,13 +595,11 @@
           class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition flex items-center justify-center gap-1.5">
           <span>🛡️</span>
           <span>守備陣形</span>
-          <span id="badge-view-defense" class="text-[10px] px-1.5 py-0.5 rounded-md font-bold">9/9</span>
         </button>
         <button type="button" id="btn-view-offense" onclick="setFieldViewMode('OFFENSE')"
           class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition flex items-center justify-center gap-1.5">
           <span>🏏</span>
           <span>進攻打序</span>
-          <span id="badge-view-offense" class="text-[10px] px-1.5 py-0.5 rounded-md font-bold">第1棒</span>
         </button>
         <button type="button" id="btn-view-split" onclick="setFieldViewMode('SPLIT')"
           class="hidden lg:flex py-2.5 px-3.5 rounded-xl text-xs sm:text-sm font-bold transition items-center justify-center gap-1.5 shrink-0">
@@ -623,13 +621,6 @@
               <button type="button" onclick="openLineupPosterModal('LINEUP')" title="將打擊順序或攻守陣容存成圖片"
                 class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold transition active:scale-95 flex items-center gap-0.5">
                 <span>📷</span><span>存圖</span>
-              </button>
-            </div>
-            <!-- 目前輪到哪一棒快速推進 -->
-            <div class="flex items-center gap-1.5">
-              <button onclick="prevBatter()" title="上一棒" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center">◀</button>
-              <button onclick="nextBatter()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-sm transition active:scale-95">
-                下一棒 ➔
               </button>
             </div>
           </div>
@@ -3070,7 +3061,6 @@
     }
 
     function renderFieldViewMode() {
-      const sq = curSquad();
       const isDesktop = window.innerWidth >= 1024;
       const effectiveMode = (!isDesktop && state.fieldViewMode === 'SPLIT') ? 'DEFENSE' : (state.fieldViewMode || (isDesktop ? 'SPLIT' : 'DEFENSE'));
 
@@ -3081,28 +3071,6 @@
       const btnDef = document.getElementById('btn-view-defense');
       const btnOff = document.getElementById('btn-view-offense');
       const btnSplit = document.getElementById('btn-view-split');
-      const badgeDef = document.getElementById('badge-view-defense');
-      const badgeOff = document.getElementById('badge-view-offense');
-
-      // 更新按鈕即時資訊（守備人數 / 目前打者）
-      const activePos = getActivePositions();
-      const filledDef = activePos.filter(p => sq.defense[p]).length;
-      const curBatterId = sq.lineup[sq.currentBatterIdx];
-      const curBatter = getStudentById(curBatterId);
-      const batLabel = `第${sq.currentBatterIdx + 1}棒${curBatter ? ' ' + curBatter.name : ''}`;
-
-      if (badgeDef) {
-        badgeDef.textContent = `${filledDef}/${activePos.length}人`;
-        badgeDef.className = effectiveMode === 'DEFENSE'
-          ? 'text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-white/20 text-white'
-          : 'text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-slate-100 text-slate-600';
-      }
-      if (badgeOff) {
-        badgeOff.textContent = batLabel;
-        badgeOff.className = effectiveMode === 'OFFENSE'
-          ? 'text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-white/20 text-white max-w-[110px] truncate'
-          : 'text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-amber-100 text-amber-800 max-w-[110px] truncate';
-      }
 
       const activeBtnCls = 'bg-slate-900 text-white shadow-sm';
       const inactiveBtnCls = 'bg-transparent text-slate-600 hover:bg-slate-100';
@@ -4665,15 +4633,12 @@
         const stu = getStudentById(pid);
         const pos = pid ? getStudentDefensePos(pid) : null;
         const capable = (stu && pos) ? isStudentCapable(stu, pos) : true;
-        const isCurrentBatter = (i === sq.currentBatterIdx);
         const isSelected = selectedItem && selectedItem.type === 'LINEUP' && selectedItem.slotIdx === i;
         const isStarter = pid && sq.starters.includes(pid);
 
         const rowStyle = isSelected
           ? 'bg-indigo-50 border-indigo-500 ring-2 ring-indigo-300'
-          : isCurrentBatter
-            ? 'bg-amber-50/90 border-amber-400 shadow-sm'
-            : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white';
+          : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-white';
 
         html += `
           <div
@@ -4687,12 +4652,9 @@
             class="flex items-center justify-between gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition select-none ${rowStyle}">
             
             <div class="flex items-center gap-2.5 min-w-0">
-              <button type="button" onclick="event.stopPropagation(); setCurrentBatter(${i})" title="點選設為目前打者"
-                class="w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 transition ${
-                  isCurrentBatter ? 'bg-amber-500 text-white shadow' : 'bg-slate-800 text-white hover:bg-slate-700'
-                }">
+              <span class="w-7 h-7 rounded-lg font-black text-xs flex items-center justify-center shrink-0 bg-slate-800 text-white">
                 ${i + 1}
-              </button>
+              </span>
 
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
@@ -4700,7 +4662,6 @@
                     ${stu ? stu.name : '（空缺棒次）'}
                   </span>
                   ${stu ? `<span class="text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${stu.gender === '女' ? 'bg-pink-100 text-pink-700' : 'bg-blue-100 text-blue-700'}">${stu.gender}</span>` : ''}
-                  ${isCurrentBatter ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-white font-black shrink-0">打擊中</span>` : ''}
                   ${(sq.gameStatus === 'LIVE' && isStarter) ? `<span class="text-[9px] px-1 py-0.5 rounded bg-slate-200 text-slate-600 font-bold shrink-0">先發</span>` : ''}
                 </div>
                 ${stu ? `
