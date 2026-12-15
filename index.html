@@ -478,6 +478,12 @@
               <span>💾</span><span>更新</span><span id="btn-quick-update-preset-name" class="hidden sm:inline max-w-[96px] truncate opacity-90 font-bold"></span>
             </button>
 
+            <button id="btn-sub-plan" type="button" onclick="openSubPlanModal()"
+              title="編輯與檢視此陣容的預定替補換人步驟"
+              class="h-9 px-2.5 sm:px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-black transition active:scale-95 flex items-center gap-1 whitespace-nowrap">
+              <span>📋</span><span>替補</span><span id="btn-sub-plan-badge" class="hidden text-[10px] px-1.5 py-0.5 rounded-full font-black">0</span>
+            </button>
+
             <button id="btn-field-settings" type="button" onclick="toggleFieldSettings()" title="工具與設定"
               class="h-9 w-9 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-sm font-bold transition flex items-center justify-center">
               <span>⚙️</span>
@@ -1002,7 +1008,8 @@
         subbedOut: [],
         currentBatterIdx: 0,
         subLogs: [],
-        activePresetId: null
+        activePresetId: null,
+        draftSubPlan: []
       };
     }
 
@@ -1385,6 +1392,10 @@
         if (sq.currentBatterIdx >= state.fieldSize) sq.currentBatterIdx = 0;
         const hasPreset = sq.activePresetId && (state.lineupPresets || []).some(p => p.id === sq.activePresetId);
         sq.activePresetId = hasPreset ? sq.activePresetId : null;
+        if (!Array.isArray(sq.draftSubPlan)) sq.draftSubPlan = [];
+      });
+      (state.lineupPresets || []).forEach(p => {
+        if (!Array.isArray(p.subPlan)) p.subPlan = [];
       });
     }
 
@@ -1850,13 +1861,17 @@
             snapshotDefense[p] = sq.defense[p] || null;
           });
 
+          const existingPreset = overwriteId ? state.lineupPresets.find(p => p.id === overwriteId) : null;
           const presetData = {
             id: overwriteId || ('preset_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
             name,
             fieldSize: state.fieldSize,
             lineup: [...sq.lineup],
             defense: snapshotDefense,
-            updatedAt
+            updatedAt,
+            subPlan: existingPreset
+              ? JSON.parse(JSON.stringify(existingPreset.subPlan || []))
+              : JSON.parse(JSON.stringify(sq.draftSubPlan || []))
           };
 
           if (overwriteId) {
@@ -3863,11 +3878,598 @@
       }
     }
 
+    /*************************************************************************
+     * 替補計畫管理與全程智能防呆檢查模組（第 1 步 ＋ 第 2 步）
+     *************************************************************************/
+    let subPlanDraftForm = {
+      type: 'SUB',       // 'SUB' | 'SWAP_POS'
+      outPlayerId: '',
+      inPlayerId: '',
+      targetPos: '',
+      posA: 'P',
+      posB: '1B',
+      note: ''
+    };
+
+    function getCurrentSubPlanContext() {
+      const sq = curSquad();
+      const preset = sq.activePresetId
+        ? (state.lineupPresets || []).find(p => p.id === sq.activePresetId) || null
+        : null;
+      if (preset) {
+        if (!Array.isArray(preset.subPlan)) preset.subPlan = [];
+        return { preset, steps: preset.subPlan };
+      }
+      if (!Array.isArray(sq.draftSubPlan)) sq.draftSubPlan = [];
+      return { preset: null, steps: sq.draftSubPlan };
+    }
+
+    // 依序連鎖推演每一步替補／換防後的場上狀態與智能防呆檢查
+    function evaluateSubPlan(steps) {
+      const sq = curSquad();
+      const activePos = getActivePositions();
+      const vDefense = {};
+      activePos.forEach(p => { vDefense[p] = sq.defense[p] || null; });
+      const vLineup = [...sq.lineup];
+      const vSubbedOut = new Set(sq.subbedOut || []);
+
+      const getVFieldIds = () => {
+        const ids = new Set();
+        vLineup.forEach(id => { if (id) ids.add(id); });
+        activePos.forEach(p => { if (vDefense[p]) ids.add(vDefense[p]); });
+        return ids;
+      };
+
+      const getVPosOf = (pid) => {
+        if (!pid) return null;
+        for (const p of activePos) {
+          if (vDefense[p] === pid) return p;
+        }
+        return null;
+      };
+
+      const getVFemaleCount = () => {
+        let cnt = 0;
+        getVFieldIds().forEach(id => {
+          const s = getStudentById(id);
+          if (s && s.gender === '女') cnt++;
+        });
+        return cnt;
+      };
+
+      const results = [];
+      let totalErrors = 0;
+      let totalWarnings = 0;
+
+      (steps || []).forEach((step, idx) => {
+        const errors = [];
+        const warnings = [];
+        let titleHtml = '';
+        let detailText = '';
+
+        if (step.type === 'SWAP_POS') {
+          const posA = step.posA;
+          const posB = step.posB;
+          const nameA = POSITIONS_META[posA]?.name || posA;
+          const nameB = POSITIONS_META[posB]?.name || posB;
+          const pidA = vDefense[posA] || null;
+          const pidB = vDefense[posB] || null;
+          const stuA = getStudentById(pidA);
+          const stuB = getStudentById(pidB);
+
+          titleHtml = `🛡️ 守備換防：<strong>${escapeHtml(nameA)}</strong> ⇄ <strong>${escapeHtml(nameB)}</strong>`;
+          detailText = `${stuA ? stuA.name : '空缺'} (${nameA}) ⇄ ${stuB ? stuB.name : '空缺'} (${nameB})`;
+
+          if (!posA || !posB || posA === posB) {
+            errors.push('請選擇兩個不同的守備位置進行互換');
+          } else if (!pidA && !pidB) {
+            errors.push(`${nameA} 與 ${nameB} 目前皆無球員，無法互換`);
+          } else {
+            vDefense[posA] = pidB;
+            vDefense[posB] = pidA;
+
+            if (stuA && !isStudentCapable(stuA, posB)) {
+              warnings.push(`跨位提醒：「${stuA.name}」換防至「${nameB}」非其擅長守位`);
+            }
+            if (stuB && !isStudentCapable(stuB, posA)) {
+              warnings.push(`跨位提醒：「${stuB.name}」換防至「${nameA}」非其擅長守位`);
+            }
+          }
+        } else {
+          // step.type === 'SUB'
+          const outPid = step.outPlayerId;
+          const inPid = step.inPlayerId;
+          const outStu = getStudentById(outPid);
+          const inStu = getStudentById(inPid);
+          const vFieldIds = getVFieldIds();
+
+          const outSlot = outPid ? vLineup.indexOf(outPid) : -1;
+          const outPos = getVPosOf(outPid);
+          const effectiveTargetPos = step.targetPos || outPos;
+          const displacedPid = (effectiveTargetPos && effectiveTargetPos !== outPos) ? (vDefense[effectiveTargetPos] || null) : null;
+          const displacedStu = getStudentById(displacedPid);
+
+          const outPosName = outPos ? POSITIONS_META[outPos].name : '';
+          const targetPosName = effectiveTargetPos ? POSITIONS_META[effectiveTargetPos].name : '';
+
+          titleHtml = `🔄 換人：<strong>${escapeHtml(outStu ? outStu.name : '未指定')}</strong> ⬇️ ➔ <strong>${escapeHtml(inStu ? inStu.name : '未指定')}</strong> ⬆️`;
+          detailText = [
+            outSlot >= 0 ? `接替第 ${outSlot + 1} 棒` : null,
+            effectiveTargetPos
+              ? (displacedStu && outPos
+                  ? `守${targetPosName}（${displacedStu.name} 移防${outPosName}）`
+                  : `守${targetPosName}`)
+              : null
+          ].filter(Boolean).join('・');
+
+          if (!outStu) {
+            errors.push('尚未選擇要下場的球員');
+          } else if (!vFieldIds.has(outPid)) {
+            errors.push(`狀態衝突：「${outStu.name}」目前不在場上（可能已於前面步驟或臨場提前換下）`);
+          }
+
+          if (!inStu) {
+            errors.push('尚未選擇要上場的板凳球員');
+          } else {
+            if (vFieldIds.has(inPid)) {
+              errors.push(`狀態衝突：「${inStu.name}」目前已在場上，無法重複上場`);
+            }
+            if (vSubbedOut.has(inPid)) {
+              errors.push(`退場鎖定衝突：「${inStu.name}」已經下場鎖定，依規則無法再次上場`);
+            }
+            if (isOverlapLocked(inPid)) {
+              errors.push(`班際重複衝突：「${inStu.name}」已排在 ${otherSquadId()} 陣容中`);
+            }
+          }
+
+          // 若基本人選合法，套用至虛擬球場以試算女生人數與守位專長
+          if (outStu && inStu && vFieldIds.has(outPid) && !vFieldIds.has(inPid)) {
+            if (outSlot >= 0) vLineup[outSlot] = inPid;
+            if (effectiveTargetPos) {
+              if (displacedPid && outPos) {
+                vDefense[outPos] = displacedPid;
+              } else if (outPos && outPos !== effectiveTargetPos) {
+                vDefense[outPos] = null;
+              }
+              vDefense[effectiveTargetPos] = inPid;
+            }
+            vSubbedOut.add(outPid);
+
+            // 1. 檢查場上女生人數規定
+            const nextFemale = getVFemaleCount();
+            if (state.minFemaleOnField > 0 && nextFemale < state.minFemaleOnField) {
+              const postFieldIds = getVFieldIds();
+              const availableFemales = state.roster.filter(
+                s => s.gender === '女' && !postFieldIds.has(s.id) && !vSubbedOut.has(s.id) && !isOverlapLocked(s.id)
+              );
+              const suggestText = availableFemales.length > 0
+                ? `｜💡 板凳可改派女生：${availableFemales.slice(0, 5).map(f => f.name).join('、')}`
+                : '｜（目前板凳已無其他可用女生）';
+              errors.push(`女生人數不足！執行後場上女生僅 ${nextFemale} 人（規定至少 ${state.minFemaleOnField} 人）${suggestText}`);
+            }
+
+            // 2. 檢查替補上場球員的守位專長
+            if (effectiveTargetPos && !isStudentCapable(inStu, effectiveTargetPos)) {
+              const capableTeammates = activePos
+                .filter(p => p !== effectiveTargetPos && vDefense[p])
+                .map(p => ({ pos: p, stu: getStudentById(vDefense[p]) }))
+                .filter(item => item.stu && isStudentCapable(item.stu, effectiveTargetPos));
+              const swapHint = capableTeammates.length > 0
+                ? `（場上會守${targetPosName}的隊友：${capableTeammates.map(t => `${t.stu.name}[${POSITIONS_META[t.pos].short}]`).join('、')}，可接續排換防）`
+                : '';
+              warnings.push(`跨位提醒：「${inStu.name}」未勾選「${targetPosName}」為擅長守位${swapHint}`);
+            }
+
+            // 3. 檢查連動移防隊友的守位專長
+            if (displacedStu && outPos && !isStudentCapable(displacedStu, outPos)) {
+              warnings.push(`連動移防提醒：「${displacedStu.name}」移防至「${outPosName}」非其擅長守位`);
+            }
+          }
+        }
+
+        totalErrors += errors.length;
+        totalWarnings += warnings.length;
+        results.push({
+          step,
+          index: idx,
+          errors,
+          warnings,
+          titleHtml,
+          detailText,
+          femaleAfter: getVFemaleCount()
+        });
+      });
+
+      return {
+        results,
+        totalErrors,
+        totalWarnings,
+        vDefense,
+        vLineup,
+        vSubbedOut
+      };
+    }
+
+    // 更新球場上方「📋 替補」按鈕的徽章狀態
+    function renderSubPlanBadge() {
+      const btn = document.getElementById('btn-sub-plan');
+      const badge = document.getElementById('sub-plan-badge');
+      if (!btn || !badge) return;
+
+      const { steps } = getCurrentSubPlanContext();
+      if (!steps || steps.length === 0) {
+        badge.classList.add('hidden');
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-black transition flex items-center gap-1 shrink-0 whitespace-nowrap';
+        return;
+      }
+
+      const evalSummary = evaluateSubPlan(steps);
+      badge.classList.remove('hidden');
+
+      if (evalSummary.totalErrors > 0) {
+        badge.textContent = `${steps.length} 🚨`;
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black leading-none bg-rose-600 text-white';
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 text-xs font-black transition flex items-center gap-1 shrink-0 whitespace-nowrap';
+      } else if (evalSummary.totalWarnings > 0) {
+        badge.textContent = `${steps.length} ⚡`;
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black leading-none bg-amber-400 text-slate-950';
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-black transition flex items-center gap-1 shrink-0 whitespace-nowrap';
+      } else {
+        badge.textContent = String(steps.length);
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black leading-none bg-purple-600 text-white';
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 text-xs font-black transition flex items-center gap-1 shrink-0 whitespace-nowrap';
+      }
+    }
+
+    function setSubPlanDraftType(type) {
+      subPlanDraftForm.type = type === 'SWAP_POS' ? 'SWAP_POS' : 'SUB';
+      renderSubPlanModalContent();
+    }
+
+    function onSubPlanDraftFieldChange(field, value) {
+      subPlanDraftForm[field] = value;
+      if (field === 'outPlayerId') {
+        subPlanDraftForm.targetPos = '';
+      }
+      renderSubPlanModalContent();
+    }
+
+    function addSubPlanStep() {
+      const { steps } = getCurrentSubPlanContext();
+      const note = (subPlanDraftForm.note || '').trim();
+
+      if (subPlanDraftForm.type === 'SWAP_POS') {
+        if (!subPlanDraftForm.posA || !subPlanDraftForm.posB || subPlanDraftForm.posA === subPlanDraftForm.posB) {
+          showToast('請選擇兩個不同的守備位置進行互換！', 'warning');
+          return;
+        }
+        steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          type: 'SWAP_POS',
+          posA: subPlanDraftForm.posA,
+          posB: subPlanDraftForm.posB,
+          note
+        });
+      } else {
+        if (!subPlanDraftForm.outPlayerId || !subPlanDraftForm.inPlayerId) {
+          showToast('請先選擇「下場球員」與「板凳上場球員」！', 'warning');
+          return;
+        }
+        steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          type: 'SUB',
+          outPlayerId: subPlanDraftForm.outPlayerId,
+          inPlayerId: subPlanDraftForm.inPlayerId,
+          targetPos: subPlanDraftForm.targetPos || '',
+          note
+        });
+      }
+
+      subPlanDraftForm.outPlayerId = '';
+      subPlanDraftForm.inPlayerId = '';
+      subPlanDraftForm.targetPos = '';
+      subPlanDraftForm.note = '';
+
+      saveState();
+      renderSubPlanBadge();
+      renderSubPlanModalContent();
+      showToast('✅ 已加入替補計畫步驟', 'success');
+    }
+
+    function moveSubPlanStep(idx, delta) {
+      const { steps } = getCurrentSubPlanContext();
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= steps.length) return;
+      const temp = steps[idx];
+      steps[idx] = steps[targetIdx];
+      steps[targetIdx] = temp;
+      saveState();
+      renderSubPlanBadge();
+      renderSubPlanModalContent();
+    }
+
+    function deleteSubPlanStep(idx) {
+      const { steps } = getCurrentSubPlanContext();
+      if (idx < 0 || idx >= steps.length) return;
+      steps.splice(idx, 1);
+      saveState();
+      renderSubPlanBadge();
+      renderSubPlanModalContent();
+      showToast('已移除該替補步驟', 'info');
+    }
+
+    function renderSubPlanModalContent() {
+      const root = document.getElementById('sub-plan-modal-root');
+      if (!root) return;
+
+      const { preset, steps } = getCurrentSubPlanContext();
+      const evalData = evaluateSubPlan(steps);
+      const activePos = getActivePositions();
+
+      // 依循序推演後的虛擬狀態，自動整理出「目前可排下場的場上球員」與「目前可派上場的板凳球員」
+      const vFieldIds = new Set();
+      evalData.vLineup.forEach(id => { if (id) vFieldIds.add(id); });
+      activePos.forEach(p => { if (evalData.vDefense[p]) vFieldIds.add(evalData.vDefense[p]); });
+
+      const onFieldOptionsList = [];
+      const addedFieldSet = new Set();
+      evalData.vLineup.forEach((pid, slotIdx) => {
+        if (pid && !addedFieldSet.has(pid)) {
+          const stu = getStudentById(pid);
+          if (stu) {
+            addedFieldSet.add(pid);
+            const pos = activePos.find(p => evalData.vDefense[p] === pid) || null;
+            onFieldOptionsList.push({ stu, slotIdx, pos });
+          }
+        }
+      });
+      activePos.forEach(pos => {
+        const pid = evalData.vDefense[pos];
+        if (pid && !addedFieldSet.has(pid)) {
+          const stu = getStudentById(pid);
+          if (stu) {
+            addedFieldSet.add(pid);
+            onFieldOptionsList.push({ stu, slotIdx: -1, pos });
+          }
+        }
+      });
+
+      const availableBenchList = state.roster.filter(
+        s => !vFieldIds.has(s.id) && !evalData.vSubbedOut.has(s.id) && !isOverlapLocked(s.id)
+      );
+
+      // 若目前草稿選中的人已不在可選清單中，自動重置為預設第一項方便快速操作
+      if (subPlanDraftForm.outPlayerId && !onFieldOptionsList.some(item => item.stu.id === subPlanDraftForm.outPlayerId)) {
+        subPlanDraftForm.outPlayerId = '';
+      }
+      if (subPlanDraftForm.inPlayerId && !availableBenchList.some(s => s.id === subPlanDraftForm.inPlayerId)) {
+        subPlanDraftForm.inPlayerId = '';
+      }
+
+      // 找出選定下場球員的原守位，讓板凳下拉選單貼心標示「✅擅長原位」
+      const selectedOutItem = onFieldOptionsList.find(item => item.stu.id === subPlanDraftForm.outPlayerId) || null;
+      const effectivePreviewPos = subPlanDraftForm.targetPos || (selectedOutItem ? selectedOutItem.pos : null);
+
+      // 1. 綁定陣容狀態橫幅
+      const headerBannerHtml = preset
+        ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-900">
+             <span>📂 目前綁定陣容範本：<strong class="font-black text-emerald-700">「${escapeHtml(preset.name)}」</strong>（所有步驟會自動隨此範本保存）</span>
+             <span class="text-[11px] text-emerald-700">場上女生下限：${state.minFemaleOnField > 0 ? `至少 ${state.minFemaleOnField} 人` : '不限'}</span>
+           </div>`
+        : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-900">
+             <span>📝 目前未套用範本（暫存於目前球場陣容；日後按「💾 儲存陣容」時會一併寫入新範本）</span>
+             <span class="text-[11px] text-amber-700">場上女生下限：${state.minFemaleOnField > 0 ? `至少 ${state.minFemaleOnField} 人` : '不限'}</span>
+           </div>`;
+
+      // 2. 已排定步驟清單（含智能防呆燈號）
+      const stepsListHtml = evalData.results.length === 0
+        ? `<div class="text-center py-6 px-3 rounded-2xl border-2 border-dashed border-slate-200 text-slate-400 text-xs">
+             尚未擬定任何替補步驟，請從下方新增「🔄 換人上場」或「🛡️ 守備換防」劇本！
+           </div>`
+        : evalData.results.map(res => {
+            const hasErr = res.errors.length > 0;
+            const hasWarn = res.warnings.length > 0;
+            const cardBorder = hasErr
+              ? 'border-rose-300 bg-rose-50/40'
+              : hasWarn
+                ? 'border-amber-300 bg-amber-50/40'
+                : 'border-slate-200 bg-white';
+            const statusBadge = hasErr
+              ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">🚨 異常警告</span>`
+              : hasWarn
+                ? `<span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">⚡ 跨位提醒</span>`
+                : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">✅ 規則正常</span>`;
+
+            const messagesHtml = [
+              ...res.errors.map(err => `<div class="px-2.5 py-1.5 rounded-lg bg-rose-100/90 border border-rose-300 text-rose-800 text-[11px] font-bold">🚨 ${escapeHtml(err)}</div>`),
+              ...res.warnings.map(w => `<div class="px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-300 text-amber-900 text-[11px] font-bold">⚡ ${escapeHtml(w)}</div>`)
+            ].join('');
+
+            return `
+              <div class="p-3 rounded-2xl border-2 ${cardBorder} space-y-2 transition">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[11px] font-black">第 ${res.index + 1} 步</span>
+                      ${statusBadge}
+                      ${res.step.note ? `<span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[11px] font-bold">🏷️ ${escapeHtml(res.step.note)}</span>` : ''}
+                      <span class="text-[11px] text-slate-400 font-bold">執行後女生 ${res.femaleAfter} 人</span>
+                    </div>
+                    <div class="text-xs sm:text-sm text-slate-800">${res.titleHtml}</div>
+                    ${res.detailText ? `<div class="text-[11px] text-slate-500 font-bold">${escapeHtml(res.detailText)}</div>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="moveSubPlanStep(${res.index}, -1)" ${res.index === 0 ? 'disabled' : ''}
+                      title="往前移一步" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black">▲</button>
+                    <button type="button" onclick="moveSubPlanStep(${res.index}, 1)" ${res.index === steps.length - 1 ? 'disabled' : ''}
+                      title="往後移一步" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black">▼</button>
+                    <button type="button" onclick="deleteSubPlanStep(${res.index})"
+                      title="刪除此步驟" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-black">🗑️</button>
+                  </div>
+                </div>
+                ${messagesHtml ? `<div class="space-y-1 pt-0.5">${messagesHtml}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+
+      // 3. 新增步驟表單與即時防呆預檢
+      let draftPreviewHtml = '';
+      const hasDraftSelection = subPlanDraftForm.type === 'SWAP_POS'
+        ? (subPlanDraftForm.posA && subPlanDraftForm.posB && subPlanDraftForm.posA !== subPlanDraftForm.posB)
+        : (subPlanDraftForm.outPlayerId && subPlanDraftForm.inPlayerId);
+
+      if (hasDraftSelection) {
+        const previewEval = evaluateSubPlan([...steps, { ...subPlanDraftForm }]);
+        const lastRes = previewEval.results[previewEval.results.length - 1];
+        if (lastRes) {
+          if (lastRes.errors.length > 0) {
+            draftPreviewHtml = lastRes.errors.map(err =>
+              `<div class="p-2.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-800 text-xs font-black">🚨 預檢警告：${escapeHtml(err)}</div>`
+            ).join('');
+          } else if (lastRes.warnings.length > 0) {
+            draftPreviewHtml = lastRes.warnings.map(w =>
+              `<div class="p-2.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">⚡ 預檢提醒：${escapeHtml(w)}</div>`
+            ).join('');
+          } else {
+            draftPreviewHtml = `<div class="p-2.5 rounded-xl bg-emerald-100/80 border border-emerald-300 text-emerald-800 text-xs font-bold">✅ 預檢通過：女生人數與守位專長皆符合規定（執行後場上女生 ${lastRes.femaleAfter} 人）</div>`;
+          }
+        }
+      }
+
+      const formFieldsHtml = subPlanDraftForm.type === 'SWAP_POS'
+        ? `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">守備位置 A</label>
+              <select onchange="onSubPlanDraftFieldChange('posA', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                ${activePos.map(pos => {
+                  const stu = getStudentById(evalData.vDefense[pos]);
+                  return `<option value="${pos}" ${subPlanDraftForm.posA === pos ? 'selected' : ''}>${POSITIONS_META[pos].name}（${stu ? escapeHtml(stu.name) : '空缺'}）</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">互換至守備位置 B</label>
+              <select onchange="onSubPlanDraftFieldChange('posB', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                ${activePos.map(pos => {
+                  const stu = getStudentById(evalData.vDefense[pos]);
+                  return `<option value="${pos}" ${subPlanDraftForm.posB === pos ? 'selected' : ''}>${POSITIONS_META[pos].name}（${stu ? escapeHtml(stu.name) : '空缺'}）</option>`;
+                }).join('')}
+              </select>
+            </div>
+          </div>
+        `
+        : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">⬇️ 場上下場球員</label>
+              <select onchange="onSubPlanDraftFieldChange('outPlayerId', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="">-- 請選擇下場球員 --</option>
+                ${onFieldOptionsList.map(({ stu, slotIdx, pos }) => {
+                  const batStr = slotIdx >= 0 ? `${slotIdx + 1}棒 ` : '';
+                  const posStr = pos ? `・${POSITIONS_META[pos].name}` : '';
+                  return `<option value="${stu.id}" ${subPlanDraftForm.outPlayerId === stu.id ? 'selected' : ''}>${batStr}${escapeHtml(stu.name)} (${stu.gender})${posStr}</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">⬆️ 板凳上場球員</label>
+              <select onchange="onSubPlanDraftFieldChange('inPlayerId', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="">-- 請選擇板凳球員 --</option>
+                ${availableBenchList.map(stu => {
+                  const numStr = formatJerseyNumber(stu.number) || '--';
+                  const fitTag = (effectivePreviewPos && isStudentCapable(stu, effectivePreviewPos)) ? ' ✅擅長' : '';
+                  const posShort = (stu.positions || []).map(p => POSITIONS_META[p]?.short || p).join(' ') || '無';
+                  return `<option value="${stu.id}" ${subPlanDraftForm.inPlayerId === stu.id ? 'selected' : ''}>#${numStr} ${escapeHtml(stu.name)} (${stu.gender}) [${posShort}]${fitTag}</option>`;
+                }).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">🛡️ 上場後守備位置安排</label>
+            <select onchange="onSubPlanDraftFieldChange('targetPos', this.value)"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+              <option value="" ${!subPlanDraftForm.targetPos ? 'selected' : ''}>直接守下場者的原守位${selectedOutItem && selectedOutItem.pos ? `（${POSITIONS_META[selectedOutItem.pos].name}）` : ''}</option>
+              ${activePos.map(pos => {
+                const holderStu = getStudentById(evalData.vDefense[pos]);
+                const swapNote = (holderStu && selectedOutItem && selectedOutItem.pos && pos !== selectedOutItem.pos)
+                  ? `（原守位 ${escapeHtml(holderStu.name)} 連動移防${POSITIONS_META[selectedOutItem.pos].name}）`
+                  : '';
+                return `<option value="${pos}" ${subPlanDraftForm.targetPos === pos ? 'selected' : ''}>改守 ${POSITIONS_META[pos].name}${swapNote}</option>`;
+              }).join('')}
+            </select>
+          </div>
+        `;
+
+      root.innerHTML = `
+        ${headerBannerHtml}
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-black text-slate-700">📜 已排定替補順序（共 ${steps.length} 步）</span>
+            ${steps.length > 0 ? `<span class="text-[11px] text-slate-400">依序自動模擬檢查規則</span>` : ''}
+          </div>
+          ${stepsListHtml}
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-black text-slate-800">➕ 新增調度步驟</span>
+            <div class="inline-flex bg-slate-200/80 p-0.5 rounded-xl">
+              <button type="button" onclick="setSubPlanDraftType('SUB')"
+                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanDraftForm.type === 'SUB' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                🔄 換人上場
+              </button>
+              <button type="button" onclick="setSubPlanDraftType('SWAP_POS')"
+                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanDraftForm.type === 'SWAP_POS' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                🛡️ 守備換防
+              </button>
+            </div>
+          </div>
+
+          ${formFieldsHtml}
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" value="${escapeHtml(subPlanDraftForm.note)}"
+              oninput="subPlanDraftForm.note = this.value"
+              placeholder="備註時機（選填，例如：第2局換人、領先調度）" maxlength="24"
+              class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500" />
+            <button type="button" onclick="addSubPlanStep()"
+              class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black shadow-sm transition active:scale-95 shrink-0">
+              ➕ 加入步驟
+            </button>
+          </div>
+
+          ${draftPreviewHtml}
+        </div>
+      `;
+    }
+
+    function openSubPlanModal() {
+      const { preset } = getCurrentSubPlanContext();
+      const titleSuffix = preset ? `（${preset.name}）` : `${squadLabelPrefix(' ')}`;
+      openModal({
+        title: `📋 替補計畫與智能防呆檢查${titleSuffix}`,
+        maxWidthClass: 'max-w-2xl',
+        hideCancel: true,
+        confirmText: '完成關閉',
+        confirmColor: 'indigo',
+        bodyHtml: `<div id="sub-plan-modal-root" class="space-y-3"></div>`
+      });
+      renderSubPlanModalContent();
+    }
+
     function renderFieldTabControls() {
       renderSquadSwitcherBar();
       renderPresetsBar();
       renderFieldViewMode();
       renderQuickUpdatePresetButton();
+      if (typeof updateSubPlanButtonBadge === 'function') updateSubPlanButtonBadge();
       const sq = curSquad();
       const isLive = sq.gameStatus === 'LIVE';
       const prefix = squadLabelPrefix();
@@ -7354,6 +7956,368 @@
     }
 
     /*************************************************************************
+     * 替補陣容建議計畫（第 1 步：綁定各套陣容、新增／排序／刪除步驟）
+     *************************************************************************/
+    let subPlanDraftAction = 'SUB'; // 'SUB'（換人上場） | 'SWAP_POS'（守備換防）
+
+    // 取得目前對應的替補計畫容器（已套入範本則綁定該範本；尚未存範本則暫存於目前陣容）
+    function getCurrentSubPlanContext() {
+      const sq = curSquad();
+      const preset = sq.activePresetId
+        ? (state.lineupPresets || []).find(p => p.id === sq.activePresetId) || null
+        : null;
+
+      if (preset) {
+        if (!Array.isArray(preset.subPlan)) preset.subPlan = [];
+        return {
+          preset,
+          steps: preset.subPlan,
+          label: preset.name,
+          isPreset: true
+        };
+      }
+
+      if (!Array.isArray(sq.draftSubPlan)) sq.draftSubPlan = [];
+      return {
+        preset: null,
+        steps: sq.draftSubPlan,
+        label: `${squadLabelPrefix()}目前陣容（尚未存為範本）`,
+        isPreset: false
+      };
+    }
+
+    // 更新球場上方「📋 替補」按鈕的步驟數量徽章
+    function renderSubPlanButton() {
+      const countEl = document.getElementById('btn-sub-plan-count');
+      if (!countEl) return;
+      const ctx = getCurrentSubPlanContext();
+      const n = ctx.steps.length;
+      countEl.textContent = String(n);
+      countEl.classList.toggle('hidden', n === 0);
+    }
+
+    // 開啟替補計畫視窗
+    function openSubPlanModal() {
+      subPlanDraftAction = 'SUB';
+      openModal({
+        title: '📋 替補陣容建議計畫',
+        maxWidthClass: 'max-w-xl',
+        hideCancel: true,
+        confirmText: '完成關閉',
+        confirmColor: 'indigo',
+        bodyHtml: `<div id="sub-plan-modal-content" class="space-y-4"></div>`
+      });
+      renderSubPlanModalContent();
+    }
+
+    // 切換新增表單動作類型（換人上場 / 守備換防）
+    function setSubPlanDraftAction(action) {
+      subPlanDraftAction = action === 'SWAP_POS' ? 'SWAP_POS' : 'SUB';
+      renderSubPlanModalContent();
+    }
+
+    // 渲染替補計畫視窗內部清單與新增表單
+    function renderSubPlanModalContent() {
+      const root = document.getElementById('sub-plan-modal-content');
+      if (!root) return;
+
+      const ctx = getCurrentSubPlanContext();
+      const sq = curSquad();
+      const activePos = getActivePositions();
+
+      // 整理場上球員與板凳球員名單，方便下拉選取
+      const onFieldPlayers = [];
+      const onFieldIdSet = new Set();
+      sq.lineup.forEach((pid, idx) => {
+        const stu = getStudentById(pid);
+        if (stu && !onFieldIdSet.has(stu.id)) {
+          onFieldIdSet.add(stu.id);
+          onFieldPlayers.push({ stu, batNo: idx + 1, pos: getStudentDefensePos(stu.id) });
+        }
+      });
+      activePos.forEach(pos => {
+        const pid = sq.defense[pos];
+        const stu = getStudentById(pid);
+        if (stu && !onFieldIdSet.has(stu.id)) {
+          onFieldIdSet.add(stu.id);
+          onFieldPlayers.push({ stu, batNo: 0, pos });
+        }
+      });
+
+      const benchPlayers = state.roster.filter(
+        s => !onFieldIdSet.has(s.id) && !isPlayerSubbedOut(s.id) && !isOverlapLocked(s.id)
+      );
+      const otherPlayers = state.roster.filter(
+        s => !onFieldIdSet.has(s.id) && (isPlayerSubbedOut(s.id) || isOverlapLocked(s.id))
+      );
+
+      // 步驟清單 HTML
+      const stepsHtml = ctx.steps.length === 0
+        ? `<div class="text-center py-6 bg-slate-50 rounded-2xl border border-dashed border-slate-300 text-xs text-slate-400">
+            尚未排定任何替補步驟，請由下方新增換人或換防順序。
+          </div>`
+        : ctx.steps.map((step, idx) => {
+            const isSub = step.action === 'SUB';
+            let summaryHtml = '';
+
+            if (isSub) {
+              const outStu = getStudentById(step.outPlayerId);
+              const inStu = getStudentById(step.inPlayerId);
+              const targetPosName = step.targetPos && POSITIONS_META[step.targetPos]
+                ? POSITIONS_META[step.targetPos].name
+                : '';
+              summaryHtml = `
+                <div class="flex flex-wrap items-center gap-1.5 text-xs font-black">
+                  <span class="text-rose-600">⬇️ ${outStu ? `${escapeHtml(outStu.name)}(${outStu.gender})` : '(已刪除球員)'}</span>
+                  <span class="text-slate-400">➔</span>
+                  <span class="text-emerald-700">⬆️ ${inStu ? `${escapeHtml(inStu.name)}(${inStu.gender})` : '(已刪除球員)'}</span>
+                  ${targetPosName ? `<span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">改守 ${targetPosName}</span>` : ''}
+                </div>
+              `;
+            } else {
+              const metaA = POSITIONS_META[step.posA];
+              const metaB = POSITIONS_META[step.posB];
+              const stuA = getStudentById(sq.defense[step.posA]);
+              const stuB = getStudentById(sq.defense[step.posB]);
+              summaryHtml = `
+                <div class="flex flex-wrap items-center gap-1.5 text-xs font-black text-slate-800">
+                  <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">${metaA ? metaA.name : step.posA}${stuA ? `・${escapeHtml(stuA.name)}` : ''}</span>
+                  <span class="text-slate-400">⇄</span>
+                  <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">${metaB ? metaB.name : step.posB}${stuB ? `・${escapeHtml(stuB.name)}` : ''}</span>
+                </div>
+              `;
+            }
+
+            return `
+              <div class="p-3 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-2">
+                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span class="w-6 h-6 rounded-lg bg-violet-600 text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-[10px] px-1.5 py-0.5 rounded font-black ${isSub ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}">
+                        ${isSub ? '🔄 換人上場' : '🛡️ 守備換防'}
+                      </span>
+                      ${step.note ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">🏷️ ${escapeHtml(step.note)}</span>` : ''}
+                    </div>
+                    ${summaryHtml}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="moveSubPlanStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="上移"
+                    class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-[11px] font-black transition flex items-center justify-center">▲</button>
+                  <button type="button" onclick="moveSubPlanStep(${idx}, 1)" ${idx === ctx.steps.length - 1 ? 'disabled' : ''} title="下移"
+                    class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-[11px] font-black transition flex items-center justify-center">▼</button>
+                  <button type="button" onclick="deleteSubPlanStep(${idx})" title="刪除步驟"
+                    class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black transition flex items-center justify-center">🗑️</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+      // 新增步驟表單區塊
+      let formFieldsHtml = '';
+      if (subPlanDraftAction === 'SUB') {
+        const outFieldOpts = onFieldPlayers.map(({ stu, batNo, pos }) =>
+          `<option value="${stu.id}">${batNo ? `${batNo}棒 ` : ''}${escapeHtml(stu.name)} (${stu.gender})${pos ? `・${POSITIONS_META[pos].name}` : ''}</option>`
+        ).join('');
+        const outOtherOpts = benchPlayers.map(stu =>
+          `<option value="${stu.id}">[板凳] ${escapeHtml(stu.name)} (${stu.gender})</option>`
+        ).join('');
+
+        const inBenchOpts = benchPlayers.map(stu => {
+          const posHint = (stu.positions || []).map(p => POSITIONS_META[p]?.short || p).join(' ') || '無';
+          return `<option value="${stu.id}">#${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender})・守:${posHint}</option>`;
+        }).join('');
+        const inOtherOpts = otherPlayers.map(stu =>
+          `<option value="${stu.id}">#${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender})</option>`
+        ).join('');
+
+        const targetPosOpts = activePos.map(pos => {
+          const holder = getStudentById(sq.defense[pos]);
+          return `<option value="${pos}">改守 ${POSITIONS_META[pos].name}${holder ? `（原 ${escapeHtml(holder.name)} 連動換防）` : ''}</option>`;
+        }).join('');
+
+        formFieldsHtml = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">⬇️ 下場球員 *</label>
+              <select id="sub-plan-out-select"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500">
+                <option value="">請選擇下場球員...</option>
+                ${outFieldOpts ? `<optgroup label="目前場上先發">${outFieldOpts}</optgroup>` : ''}
+                ${outOtherOpts ? `<optgroup label="板凳球員（接續前步用）">${outOtherOpts}</optgroup>` : ''}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">⬆️ 替補上場球員 *</label>
+              <select id="sub-plan-in-select"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500">
+                <option value="">請選擇板凳球員...</option>
+                ${inBenchOpts ? `<optgroup label="板凳可上場球員">${inBenchOpts}</optgroup>` : ''}
+                ${inOtherOpts ? `<optgroup label="其他名單球員">${inOtherOpts}</optgroup>` : ''}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">🛡️ 上場後守備位置（選填）</label>
+            <select id="sub-plan-target-pos"
+              class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500">
+              <option value="">直接接手原守備位置</option>
+              ${targetPosOpts}
+            </select>
+          </div>
+        `;
+      } else {
+        const posOpts = activePos.map(pos => {
+          const holder = getStudentById(sq.defense[pos]);
+          return `<option value="${pos}">${POSITIONS_META[pos].name}${holder ? `（${escapeHtml(holder.name)}）` : '（空缺）'}</option>`;
+        }).join('');
+
+        formFieldsHtml = `
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">守位 A *</label>
+              <select id="sub-plan-pos-a"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500">
+                ${posOpts}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">守位 B（與 A 互換）*</label>
+              <select id="sub-plan-pos-b"
+                class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500">
+                ${posOpts}
+              </select>
+            </div>
+          </div>
+        `;
+      }
+
+      root.innerHTML = `
+        <!-- 綁定對象提示 -->
+        <div class="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs font-bold ${
+          ctx.isPreset
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-slate-50 border-slate-200 text-slate-600'
+        }">
+          <span>${ctx.isPreset ? '📂 專屬範本：' : '📌 暫存對象：'}<strong>${escapeHtml(ctx.label)}</strong></span>
+          <span class="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-[11px]">共 ${ctx.steps.length} 步</span>
+        </div>
+
+        <!-- 已排定步驟清單 -->
+        <div class="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+          ${stepsHtml}
+        </div>
+
+        <!-- 新增步驟表單 -->
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-slate-800">➕ 新增替補步驟</span>
+            <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg">
+              <button type="button" onclick="setSubPlanDraftAction('SUB')"
+                class="px-2.5 py-1 rounded-md text-[11px] font-black transition ${subPlanDraftAction === 'SUB' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}">
+                🔄 換人上場
+              </button>
+              <button type="button" onclick="setSubPlanDraftAction('SWAP_POS')"
+                class="px-2.5 py-1 rounded-md text-[11px] font-black transition ${subPlanDraftAction === 'SWAP_POS' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}">
+                🛡️ 守備換防
+              </button>
+            </div>
+          </div>
+
+          ${formFieldsHtml}
+
+          <div class="flex items-center gap-2">
+            <input type="text" id="sub-plan-note" maxlength="20" placeholder="備註（選填，如：第2局、領先換人）"
+              class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-violet-500" />
+            <button type="button" onclick="addSubPlanStep()"
+              class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-sm transition active:scale-95 shrink-0">
+              ➕ 加入步驟
+            </button>
+          </div>
+        </div>
+      `;
+
+      // 預設將守位換防的 B 選為第二個守位，減少手選次數
+      if (subPlanDraftAction === 'SWAP_POS') {
+        const posBSel = document.getElementById('sub-plan-pos-b');
+        if (posBSel && activePos.length > 1) posBSel.value = activePos[1];
+      }
+    }
+
+    // 新增單一替補步驟
+    function addSubPlanStep() {
+      const ctx = getCurrentSubPlanContext();
+      const note = (document.getElementById('sub-plan-note')?.value || '').trim();
+
+      if (subPlanDraftAction === 'SUB') {
+        const outPlayerId = document.getElementById('sub-plan-out-select')?.value || '';
+        const inPlayerId = document.getElementById('sub-plan-in-select')?.value || '';
+        const targetPos = document.getElementById('sub-plan-target-pos')?.value || '';
+
+        if (!outPlayerId || !inPlayerId) {
+          showToast('請先選好「下場球員」與「替補上場球員」', 'warning');
+          return;
+        }
+        if (outPlayerId === inPlayerId) {
+          showToast('下場球員與上場球員不能是同一人喔！', 'warning');
+          return;
+        }
+
+        ctx.steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          action: 'SUB',
+          outPlayerId,
+          inPlayerId,
+          targetPos,
+          note
+        });
+      } else {
+        const posA = document.getElementById('sub-plan-pos-a')?.value || '';
+        const posB = document.getElementById('sub-plan-pos-b')?.value || '';
+        if (!posA || !posB || posA === posB) {
+          showToast('請選擇兩個不同的守備位置互換', 'warning');
+          return;
+        }
+
+        ctx.steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          action: 'SWAP_POS',
+          posA,
+          posB,
+          note
+        });
+      }
+
+      saveState();
+      renderSubPlanButton();
+      renderSubPlanModalContent();
+      showToast('✅ 已新增替補步驟', 'success');
+    }
+
+    // 上下調整步驟順序
+    function moveSubPlanStep(idx, delta) {
+      const ctx = getCurrentSubPlanContext();
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= ctx.steps.length) return;
+      const [moved] = ctx.steps.splice(idx, 1);
+      ctx.steps.splice(targetIdx, 0, moved);
+      saveState();
+      renderSubPlanModalContent();
+    }
+
+    // 刪除單一步驟
+    function deleteSubPlanStep(idx) {
+      const ctx = getCurrentSubPlanContext();
+      if (idx < 0 || idx >= ctx.steps.length) return;
+      ctx.steps.splice(idx, 1);
+      saveState();
+      renderSubPlanButton();
+      renderSubPlanModalContent();
+      showToast('已刪除該替補步驟', 'info');
+    }
+
+    /*************************************************************************
      * 總渲染與初始化
      *************************************************************************/
     function renderAll() {
@@ -7392,6 +8356,660 @@
       });
       requestAnimationFrame(updateFieldNodeScale);
     };
+
+    /*************************************************************************
+     * 獨立外掛模組：預定替補計畫（新增換人／換防步驟、排序與智能防呆提醒）
+     *************************************************************************/
+    const subPlanFormState = {
+      action: 'SUB',   // 'SUB' | 'SWAP'
+      outId: '',
+      inId: '',
+      targetPos: '',   // '' 代表直接接替下場者原守位
+      posA: 'P',
+      posB: '1B',
+      note: ''
+    };
+
+    // 取得目前陣容所對應的替補步驟清單（優先綁定目前開啟的範本；若尚未存範本則暫存於目前組別並在存檔時自動帶入）
+    function getSubPlanContext() {
+      const sq = curSquad();
+      const preset = sq.activePresetId
+        ? (state.lineupPresets || []).find(p => p.id === sq.activePresetId) || null
+        : null;
+
+      if (preset) {
+        if (!Array.isArray(preset.subPlan)) {
+          preset.subPlan = Array.isArray(sq.draftSubPlan) ? [...sq.draftSubPlan] : [];
+          sq.draftSubPlan = [];
+        }
+        return {
+          ownerType: 'PRESET',
+          ownerLabel: `範本「${preset.name}」`,
+          steps: preset.subPlan
+        };
+      }
+
+      if (!Array.isArray(sq.draftSubPlan)) sq.draftSubPlan = [];
+      return {
+        ownerType: 'SQUAD',
+        ownerLabel: `${squadLabelPrefix('')}目前陣容`,
+        steps: sq.draftSubPlan
+      };
+    }
+
+    // 複製目前球場狀態作為防呆推演基底
+    function cloneCurrentSimState() {
+      const sq = curSquad();
+      const activePos = getActivePositions();
+      const defense = {};
+      activePos.forEach(p => {
+        defense[p] = sq.defense?.[p] || null;
+      });
+      return {
+        activePos,
+        defense,
+        lineup: [...sq.lineup],
+        subbedOut: new Set(sq.subbedOut || [])
+      };
+    }
+
+    function getSimDefensePos(sim, playerId) {
+      if (!playerId) return null;
+      for (const p of sim.activePos) {
+        if (sim.defense[p] === playerId) return p;
+      }
+      return null;
+    }
+
+    function getSimActiveIds(sim) {
+      const ids = new Set();
+      sim.lineup.forEach(id => { if (id) ids.add(id); });
+      sim.activePos.forEach(p => { if (sim.defense[p]) ids.add(sim.defense[p]); });
+      return ids;
+    }
+
+    function getSimFemaleCount(sim) {
+      let count = 0;
+      getSimActiveIds(sim).forEach(id => {
+        const stu = getStudentById(id);
+        if (stu && stu.gender === '女') count++;
+      });
+      return count;
+    }
+
+    // 針對單一步驟在模擬狀態上進行推演與智能防呆檢查（不改動真實球場資料）
+    function simulateAndCheckSingleStep(sim, step) {
+      const errors = [];
+      const warnings = [];
+
+      if (step.action === 'SUB') {
+        const outStu = getStudentById(step.outId);
+        const inStu = getStudentById(step.inId);
+
+        if (!step.outId || !outStu) {
+          errors.push('下場球員已不在名冊中或未指定');
+        }
+        if (!step.inId || !inStu) {
+          errors.push('替補上場球員已不在名冊中或未指定');
+        }
+
+        if (outStu && inStu) {
+          const activeIds = getSimActiveIds(sim);
+          const outPos = getSimDefensePos(sim, outStu.id);
+          const outSlot = sim.lineup.indexOf(outStu.id);
+
+          if (!activeIds.has(outStu.id)) {
+            errors.push(`「${outStu.name}」目前不在場上（可能已被前一步驟換下）`);
+          }
+          if (activeIds.has(inStu.id)) {
+            errors.push(`「${inStu.name}」已經在場上，無法重複替補上場`);
+          }
+          if (sim.subbedOut.has(inStu.id)) {
+            errors.push(`「${inStu.name}」已退場鎖定，依規則不可再次上場`);
+          }
+          if (isOverlapLocked(inStu.id)) {
+            errors.push(`「${inStu.name}」已排入 ${otherSquadId()} 陣容（班際防重複已開啟）`);
+          }
+
+          if (errors.length === 0) {
+            // 執行模擬替補與守位連動
+            if (outSlot !== -1) sim.lineup[outSlot] = inStu.id;
+            sim.subbedOut.add(outStu.id);
+
+            const desiredPos = step.targetPos && sim.activePos.includes(step.targetPos)
+              ? step.targetPos
+              : outPos;
+
+            if (desiredPos) {
+              if (outPos && desiredPos !== outPos) {
+                const displacedId = sim.defense[desiredPos];
+                sim.defense[desiredPos] = inStu.id;
+                sim.defense[outPos] = displacedId || null;
+              } else {
+                sim.defense[desiredPos] = inStu.id;
+              }
+            }
+
+            // 檢查女生人數下限
+            const nextFemale = getSimFemaleCount(sim);
+            if (state.minFemaleOnField > 0 && nextFemale < state.minFemaleOnField) {
+              const afterActive = getSimActiveIds(sim);
+              const availFemales = state.roster.filter(
+                s => s.gender === '女' && !afterActive.has(s.id) && !sim.subbedOut.has(s.id) && !isOverlapLocked(s.id)
+              );
+              const tip = availFemales.length > 0
+                ? `（板凳可改派女生：${availFemales.map(f => f.name).join('、')}）`
+                : '（目前板凳已無其他可用女生）';
+              errors.push(`女生人數不足：此步後場上女生將降為 ${nextFemale} 人（規定至少 ${state.minFemaleOnField} 人）${tip}`);
+            }
+
+            // 檢查上場後與連動隊友的守位專長
+            const finalInPos = getSimDefensePos(sim, inStu.id);
+            if (finalInPos && !isStudentCapable(inStu, finalInPos)) {
+              const capableTeammates = Array.from(getSimActiveIds(sim))
+                .map(id => getStudentById(id))
+                .filter(s => s && s.id !== inStu.id && isStudentCapable(s, finalInPos))
+                .map(s => s.name);
+              const swapHint = capableTeammates.length > 0 ? `（場上會守${POSITIONS_META[finalInPos].name}：${capableTeammates.join('、')}）` : '';
+              warnings.push(`跨位提醒：${inStu.name} 守「${POSITIONS_META[finalInPos].name}」非勾選專長${swapHint}`);
+            }
+
+            if (outPos && desiredPos && desiredPos !== outPos && sim.defense[outPos]) {
+              const movedStu = getStudentById(sim.defense[outPos]);
+              if (movedStu && !isStudentCapable(movedStu, outPos)) {
+                warnings.push(`連動跨位：${movedStu.name} 移防「${POSITIONS_META[outPos].name}」非勾選專長`);
+              }
+            }
+          }
+        }
+      } else if (step.action === 'SWAP') {
+        const pA = step.posA;
+        const pB = step.posB;
+        if (!pA || !pB || !sim.activePos.includes(pA) || !sim.activePos.includes(pB)) {
+          errors.push('指定的守備位置無效');
+        } else if (pA === pB) {
+          errors.push('兩個互換的守備位置不可相同');
+        } else {
+          const idA = sim.defense[pA];
+          const idB = sim.defense[pB];
+          if (!idA && !idB) {
+            errors.push(`${POSITIONS_META[pA].name}與${POSITIONS_META[pB].name}目前皆為空缺`);
+          } else {
+            sim.defense[pA] = idB || null;
+            sim.defense[pB] = idA || null;
+
+            const stuToA = getStudentById(sim.defense[pA]);
+            const stuToB = getStudentById(sim.defense[pB]);
+            if (stuToA && !isStudentCapable(stuToA, pA)) {
+              warnings.push(`跨位提醒：${stuToA.name} 移防「${POSITIONS_META[pA].name}」非勾選專長`);
+            }
+            if (stuToB && !isStudentCapable(stuToB, pB)) {
+              warnings.push(`跨位提醒：${stuToB.name} 移防「${POSITIONS_META[pB].name}」非勾選專長`);
+            }
+          }
+        }
+      }
+
+      return {
+        errors,
+        warnings,
+        femaleCount: getSimFemaleCount(sim)
+      };
+    }
+
+    // 依序推演所有已排定步驟，並回傳每一步檢查報告與最後模擬狀態
+    function evaluateAllSubPlanSteps(steps) {
+      const sim = cloneCurrentSimState();
+      let errorCount = 0;
+      let warningCount = 0;
+
+      const results = (steps || []).map(step => {
+        const res = simulateAndCheckSingleStep(sim, step);
+        if (res.errors.length > 0) errorCount++;
+        if (res.warnings.length > 0) warningCount++;
+        return res;
+      });
+
+      return { results, finalSim: sim, errorCount, warningCount };
+    }
+
+    // 更新主畫面「📋 替補」按鈕上的步驟數與燈號徽章
+    function updateSubPlanButtonBadge() {
+      const btn = document.getElementById('btn-sub-plan');
+      const badge = document.getElementById('btn-sub-plan-badge');
+      if (!btn || !badge) return;
+
+      const { steps } = getSubPlanContext();
+      if (!steps || steps.length === 0) {
+        badge.classList.add('hidden');
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-black transition active:scale-95 flex items-center gap-1 whitespace-nowrap';
+        return;
+      }
+
+      const { errorCount, warningCount } = evaluateAllSubPlanSteps(steps);
+      badge.textContent = String(steps.length);
+      badge.classList.remove('hidden');
+
+      if (errorCount > 0) {
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-black transition active:scale-95 flex items-center gap-1 whitespace-nowrap';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black bg-rose-600 text-white';
+      } else if (warningCount > 0) {
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black transition active:scale-95 flex items-center gap-1 whitespace-nowrap';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black bg-amber-500 text-slate-950';
+      } else {
+        btn.className = 'h-9 px-2.5 sm:px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white border border-purple-600 text-xs font-black shadow-sm transition active:scale-95 flex items-center gap-1 whitespace-nowrap';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-black bg-white/25 text-white';
+      }
+    }
+
+    function setSubPlanFormAction(action) {
+      subPlanFormState.action = action === 'SWAP' ? 'SWAP' : 'SUB';
+      renderSubPlanModalBody();
+    }
+
+    function onSubPlanFormFieldChange(field, val) {
+      subPlanFormState[field] = val;
+      if (field === 'posA' && subPlanFormState.posB === val) {
+        const alt = getActivePositions().find(p => p !== val);
+        if (alt) subPlanFormState.posB = alt;
+      }
+      renderSubPlanModalBody();
+    }
+
+    function quickFillSubPlanNote(text) {
+      subPlanFormState.note = text;
+      const input = document.getElementById('sub-plan-note-input');
+      if (input) input.value = text;
+    }
+
+    function handleAddSubPlanStep() {
+      const ctx = getSubPlanContext();
+      const note = (document.getElementById('sub-plan-note-input')?.value || subPlanFormState.note || '').trim();
+
+      if (subPlanFormState.action === 'SUB') {
+        if (!subPlanFormState.outId || !subPlanFormState.inId) {
+          showToast('請先選擇「下場球員」與「板凳上場球員」！', 'warning');
+          return;
+        }
+        ctx.steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          action: 'SUB',
+          outId: subPlanFormState.outId,
+          inId: subPlanFormState.inId,
+          targetPos: subPlanFormState.targetPos || '',
+          note
+        });
+        subPlanFormState.outId = '';
+        subPlanFormState.inId = '';
+        subPlanFormState.targetPos = '';
+        subPlanFormState.note = '';
+      } else {
+        if (!subPlanFormState.posA || !subPlanFormState.posB || subPlanFormState.posA === subPlanFormState.posB) {
+          showToast('請選擇兩個不同的守備位置進行換防！', 'warning');
+          return;
+        }
+        ctx.steps.push({
+          id: 'step_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          action: 'SWAP',
+          posA: subPlanFormState.posA,
+          posB: subPlanFormState.posB,
+          note
+        });
+        subPlanFormState.note = '';
+      }
+
+      saveState();
+      updateSubPlanButtonBadge();
+      renderSubPlanModalBody();
+      showToast(`已新增第 ${ctx.steps.length} 步替補順序`, 'success');
+    }
+
+    function moveSubPlanStep(idx, delta) {
+      const { steps } = getSubPlanContext();
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= steps.length) return;
+      const temp = steps[idx];
+      steps[idx] = steps[targetIdx];
+      steps[targetIdx] = temp;
+      saveState();
+      updateSubPlanButtonBadge();
+      renderSubPlanModalBody();
+    }
+
+    function deleteSubPlanStep(idx) {
+      const { steps } = getSubPlanContext();
+      if (idx < 0 || idx >= steps.length) return;
+      steps.splice(idx, 1);
+      saveState();
+      updateSubPlanButtonBadge();
+      renderSubPlanModalBody();
+      showToast('已移除該替補步驟', 'info');
+    }
+
+    function clearAllSubPlanSteps() {
+      const { steps } = getSubPlanContext();
+      if (steps.length === 0) return;
+      steps.length = 0;
+      saveState();
+      updateSubPlanButtonBadge();
+      renderSubPlanModalBody();
+      showToast('已清空替補計畫步驟', 'info');
+    }
+
+    // 渲染「📋 替補計畫」彈窗內部畫面
+    function renderSubPlanModalBody() {
+      const root = document.getElementById('sub-plan-modal-root');
+      if (!root) return;
+
+      const ctx = getSubPlanContext();
+      const steps = ctx.steps;
+      const { results, finalSim, errorCount, warningCount } = evaluateAllSubPlanSteps(steps);
+      const activePos = getActivePositions();
+
+      // 整體狀態徽章
+      let summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold">尚無步驟</span>`;
+      if (steps.length > 0) {
+        if (errorCount > 0) {
+          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black">🚨 ${errorCount} 項規則/狀態衝突</span>`;
+        } else if (warningCount > 0) {
+          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-black">⚡ ${warningCount} 項跨位提醒</span>`;
+        } else {
+          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black">✅ ${steps.length} 步皆符合規則</span>`;
+        }
+      }
+
+      // 已排定步驟清單 HTML
+      const stepsHtml = steps.length === 0
+        ? `<div class="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-400 space-y-1">
+            <div class="font-bold text-slate-500">尚未設定預定替補步驟</div>
+            <div>請從下方新增「🔄 換人上場」或「🛡️ 守備換防」順序，系統會自動幫您檢查女生人數與守位專長。</div>
+          </div>`
+        : steps.map((step, idx) => {
+            const check = results[idx];
+            const hasErr = check.errors.length > 0;
+            const hasWarn = check.warnings.length > 0;
+            const cardBorder = hasErr
+              ? 'border-rose-300 bg-rose-50/40'
+              : hasWarn
+                ? 'border-amber-300 bg-amber-50/40'
+                : 'border-slate-200 bg-white';
+
+            let descHtml = '';
+            if (step.action === 'SUB') {
+              const outStu = getStudentById(step.outId);
+              const inStu = getStudentById(step.inId);
+              const posNote = step.targetPos
+                ? `<span class="text-sky-700 font-bold">・上場守【${POSITIONS_META[step.targetPos]?.name || step.targetPos}】</span>`
+                : `<span class="text-slate-500">・接替原守位</span>`;
+              descHtml = `
+                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-black">
+                  <span class="text-rose-600">⬇️ ${outStu ? `${escapeHtml(outStu.name)}(${outStu.gender})` : '(已刪除)'}</span>
+                  <span class="text-slate-400">➔</span>
+                  <span class="text-emerald-700">⬆️ ${inStu ? `${escapeHtml(inStu.name)}(${inStu.gender})` : '(已刪除)'}</span>
+                  ${posNote}
+                </div>
+              `;
+            } else {
+              const nameA = getStudentById(finalSim.defense[step.posB])?.name || '';
+              const nameB = getStudentById(finalSim.defense[step.posA])?.name || '';
+              descHtml = `
+                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-black text-slate-800">
+                  <span>🛡️ ${POSITIONS_META[step.posA]?.name || step.posA}${nameB ? `(${escapeHtml(nameB)})` : ''}</span>
+                  <span class="text-sky-600">⇄</span>
+                  <span>${POSITIONS_META[step.posB]?.name || step.posB}${nameA ? `(${escapeHtml(nameA)})` : ''}</span>
+                </div>
+              `;
+            }
+
+            const alertsHtml = [
+              ...check.errors.map(e => `<div class="px-2.5 py-1.5 rounded-lg bg-rose-100/90 border border-rose-300 text-rose-800 text-[11px] font-black">🚨 ${escapeHtml(e)}</div>`),
+              ...check.warnings.map(w => `<div class="px-2.5 py-1.5 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-900 text-[11px] font-bold">⚡ ${escapeHtml(w)}</div>`),
+              (!hasErr && !hasWarn)
+                ? `<div class="text-[11px] font-bold text-emerald-700">✅ 檢查通過（執行後場上女生 ${check.femaleCount} 人）</div>`
+                : ''
+            ].join('');
+
+            return `
+              <div class="p-3 rounded-2xl border-2 ${cardBorder} space-y-2 transition">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-black">第 ${idx + 1} 步</span>
+                      <span class="px-2 py-0.5 rounded-md text-[11px] font-black ${
+                        step.action === 'SUB' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
+                      }">${step.action === 'SUB' ? '🔄 換人上場' : '🛡️ 守備換防'}</span>
+                      ${step.note ? `<span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[11px] font-bold">🏷️ ${escapeHtml(step.note)}</span>` : ''}
+                    </div>
+                    ${descHtml}
+                  </div>
+
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="moveSubPlanStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="上移順序"
+                      class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black flex items-center justify-center">▲</button>
+                    <button type="button" onclick="moveSubPlanStep(${idx}, 1)" ${idx === steps.length - 1 ? 'disabled' : ''} title="下移順序"
+                      class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black flex items-center justify-center">▼</button>
+                    <button type="button" onclick="deleteSubPlanStep(${idx})" title="刪除此步驟"
+                      class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center justify-center">🗑️</button>
+                  </div>
+                </div>
+                <div class="space-y-1">${alertsHtml}</div>
+              </div>
+            `;
+          }).join('');
+
+      // 依前面步驟推演後的最新場上／板凳名單，生成新增表單下拉選項
+      const activeIdsAfterPlan = getSimActiveIds(finalSim);
+      const onFieldStudents = [];
+      finalSim.lineup.forEach((pid, slotIdx) => {
+        const stu = getStudentById(pid);
+        if (stu) {
+          const pos = getSimDefensePos(finalSim, pid);
+          onFieldStudents.push({ stu, slotIdx, pos });
+        }
+      });
+      activeIdsAfterPlan.forEach(pid => {
+        if (!onFieldStudents.some(x => x.stu.id === pid)) {
+          const stu = getStudentById(pid);
+          if (stu) onFieldStudents.push({ stu, slotIdx: -1, pos: getSimDefensePos(finalSim, pid) });
+        }
+      });
+
+      const benchCandidates = state.roster.filter(
+        s => !activeIdsAfterPlan.has(s.id) && !finalSim.subbedOut.has(s.id) && !isOverlapLocked(s.id)
+      );
+
+      // 即時預檢（在按下「加入」前先試算目前下拉選單的結果）
+      let livePreviewHtml = '';
+      if (subPlanFormState.action === 'SUB' && subPlanFormState.outId && subPlanFormState.inId) {
+        const previewSim = {
+          activePos: [...finalSim.activePos],
+          defense: { ...finalSim.defense },
+          lineup: [...finalSim.lineup],
+          subbedOut: new Set(finalSim.subbedOut)
+        };
+        const previewRes = simulateAndCheckSingleStep(previewSim, {
+          action: 'SUB',
+          outId: subPlanFormState.outId,
+          inId: subPlanFormState.inId,
+          targetPos: subPlanFormState.targetPos
+        });
+        livePreviewHtml = [
+          ...previewRes.errors.map(e => `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-black">🚨 預檢提醒：${escapeHtml(e)}</div>`),
+          ...previewRes.warnings.map(w => `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">⚡ 預檢提醒：${escapeHtml(w)}</div>`),
+          (previewRes.errors.length === 0 && previewRes.warnings.length === 0)
+            ? `<div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">✅ 預檢通過：執行後場上女生 ${previewRes.femaleCount} 人，守位專長相符</div>`
+            : ''
+        ].join('');
+      } else if (subPlanFormState.action === 'SWAP' && subPlanFormState.posA && subPlanFormState.posB && subPlanFormState.posA !== subPlanFormState.posB) {
+        const previewSim = {
+          activePos: [...finalSim.activePos],
+          defense: { ...finalSim.defense },
+          lineup: [...finalSim.lineup],
+          subbedOut: new Set(finalSim.subbedOut)
+        };
+        const previewRes = simulateAndCheckSingleStep(previewSim, {
+          action: 'SWAP',
+          posA: subPlanFormState.posA,
+          posB: subPlanFormState.posB
+        });
+        livePreviewHtml = [
+          ...previewRes.errors.map(e => `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-black">🚨 預檢提醒：${escapeHtml(e)}</div>`),
+          ...previewRes.warnings.map(w => `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">⚡ 預檢提醒：${escapeHtml(w)}</div>`),
+          (previewRes.errors.length === 0 && previewRes.warnings.length === 0)
+            ? `<div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">✅ 預檢通過：兩位球員皆擅長互換後的守位</div>`
+            : ''
+        ].join('');
+      }
+
+      const formFieldsHtml = subPlanFormState.action === 'SUB'
+        ? `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">1. 選擇下場球員 *</label>
+              <select onchange="onSubPlanFormFieldChange('outId', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="">-- 請選擇要下場的球員 --</option>
+                ${onFieldStudents.map(({ stu, slotIdx, pos }) => `
+                  <option value="${stu.id}" ${subPlanFormState.outId === stu.id ? 'selected' : ''}>
+                    ${slotIdx >= 0 ? `${slotIdx + 1}棒 ` : ''}#${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender}${pos ? `・${POSITIONS_META[pos].name}` : ''})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">2. 選擇板凳上場球員 *</label>
+              <select onchange="onSubPlanFormFieldChange('inId', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="">-- 請選擇替補上場球員 --</option>
+                ${benchCandidates.map(stu => `
+                  <option value="${stu.id}" ${subPlanFormState.inId === stu.id ? 'selected' : ''}>
+                    #${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender}・擅長:${(stu.positions || []).map(p => POSITIONS_META[p]?.short || p).join('') || '無'})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">3. 上場後守備位置</label>
+            <select onchange="onSubPlanFormFieldChange('targetPos', this.value)"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+              <option value="" ${!subPlanFormState.targetPos ? 'selected' : ''}>直接守原位（接替下場球員的守備位置）</option>
+              ${activePos.map(p => {
+                const holder = getStudentById(finalSim.defense[p]);
+                return `<option value="${p}" ${subPlanFormState.targetPos === p ? 'selected' : ''}>改守 ${POSITIONS_META[p].name}（目前：${holder ? escapeHtml(holder.name) : '空缺'}，原守位隊友自動連動補位）</option>`;
+              }).join('')}
+            </select>
+          </div>
+        `
+        : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">守備位置 A *</label>
+              <select onchange="onSubPlanFormFieldChange('posA', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                ${activePos.map(p => {
+                  const holder = getStudentById(finalSim.defense[p]);
+                  return `<option value="${p}" ${subPlanFormState.posA === p ? 'selected' : ''}>${POSITIONS_META[p].name}（${holder ? escapeHtml(holder.name) : '空缺'}）</option>`;
+                }).join('')}
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">互換守備位置 B *</label>
+              <select onchange="onSubPlanFormFieldChange('posB', this.value)"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
+                ${activePos.map(p => {
+                  const holder = getStudentById(finalSim.defense[p]);
+                  return `<option value="${p}" ${subPlanFormState.posB === p ? 'selected' : ''}>${POSITIONS_META[p].name}（${holder ? escapeHtml(holder.name) : '空缺'}）</option>`;
+                }).join('')}
+              </select>
+            </div>
+          </div>
+        `;
+
+      const quickNotes = ['第2局換人', '領先輪替', '代打上場', '守備加強'];
+
+      root.innerHTML = `
+        <!-- 綁定對象與整體防呆摘要 -->
+        <div class="p-3 rounded-xl bg-purple-50/80 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="font-black text-purple-900">📂 綁定陣容：${escapeHtml(ctx.ownerLabel)}</div>
+          <div class="flex items-center gap-2">
+            ${summaryBadgeHtml}
+            ${steps.length > 0 ? `<button type="button" onclick="clearAllSubPlanSteps()" class="text-[11px] font-bold text-rose-500 hover:text-rose-700 underline">清空全部</button>` : ''}
+          </div>
+        </div>
+
+        <!-- 已新增的替補步驟列表 -->
+        <div class="space-y-2.5">
+          ${stepsHtml}
+        </div>
+
+        <!-- 新增替補步驟區塊 -->
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-slate-800">➕ 新增替補步驟</span>
+            <div class="inline-flex bg-slate-200/80 p-0.5 rounded-xl">
+              <button type="button" onclick="setSubPlanFormAction('SUB')"
+                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanFormState.action === 'SUB' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                🔄 換人上場
+              </button>
+              <button type="button" onclick="setSubPlanFormAction('SWAP')"
+                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanFormState.action === 'SWAP' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+                🛡️ 守備換防
+              </button>
+            </div>
+          </div>
+
+          ${formFieldsHtml}
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">時機／備註（選填）</label>
+            <input type="text" id="sub-plan-note-input" value="${escapeHtml(subPlanFormState.note)}"
+              oninput="subPlanFormState.note = this.value"
+              placeholder="例如：第2局下半換人、領先3分時輪替" maxlength="24"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500" />
+            <div class="flex flex-wrap gap-1.5 mt-1.5">
+              ${quickNotes.map(n => `
+                <button type="button" onclick="quickFillSubPlanNote('${n}')"
+                  class="text-[11px] px-2 py-0.5 rounded-lg bg-white hover:bg-purple-50 text-slate-600 hover:text-purple-700 border border-slate-200 font-bold transition">
+                  ${n}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${livePreviewHtml}
+
+          <button type="button" onclick="handleAddSubPlanStep()"
+            class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-black shadow-sm transition active:scale-[0.99]">
+            ➕ 加入替補順序（第 ${steps.length + 1} 步）
+          </button>
+        </div>
+      `;
+    }
+
+    function openSubPlanModal() {
+      subPlanFormState.action = 'SUB';
+      subPlanFormState.outId = '';
+      subPlanFormState.inId = '';
+      subPlanFormState.targetPos = '';
+      subPlanFormState.posA = 'P';
+      subPlanFormState.posB = '1B';
+      subPlanFormState.note = '';
+
+      openModal({
+        title: '📋 預定替補計畫與防呆檢查',
+        maxWidthClass: 'max-w-2xl',
+        hideCancel: true,
+        confirmText: '完成關閉',
+        confirmColor: 'indigo',
+        bodyHtml: `<div id="sub-plan-modal-root" class="space-y-3.5"></div>`
+      });
+
+      renderSubPlanModalBody();
+    }
   </script>
 </body>
 </html>
