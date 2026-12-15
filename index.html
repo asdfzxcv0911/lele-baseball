@@ -6383,7 +6383,7 @@
       }
     }
 
-    // 執行上傳（支援從頂部一鍵觸發，若名單為空則先跳防呆確認避免覆蓋雲端）
+    // 執行上傳（無論從右上角快捷鈕或雲端視窗觸發，皆先跳出確認視窗防呆）
     async function uploadToCloud(fromHeader = false) {
       if (isCloudBusy) return;
       syncCloudInputsToConfig();
@@ -6394,18 +6394,32 @@
         return;
       }
 
-      if (fromHeader && state.roster.length === 0) {
-        openModal({
-          title: '⚠️ 確認上傳空名單',
-          confirmText: '仍要上傳覆蓋',
-          confirmColor: 'rose',
-          bodyHtml: `<p>這台裝置目前<strong>沒有任何學生名單</strong>，直接上傳會覆蓋雲端資料。若您是剛換新裝置，請改按「⬇️ 下載」喔！</p>`,
-          onConfirm: () => executeUploadToCloud(check.url)
-        });
-        return;
-      }
+      const rosterCount = Array.isArray(state.roster) ? state.roster.length : 0;
+      const presetsCount = Array.isArray(state.lineupPresets) ? state.lineupPresets.length : 0;
+      const gamesCount = Array.isArray(state.savedGames) ? state.savedGames.length : 0;
+      const isEmptyRoster = rosterCount === 0;
 
-      await executeUploadToCloud(check.url);
+      const emptyWarnHtml = isEmptyRoster ? `
+        <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold leading-relaxed">
+          ⚠️ 注意：這台裝置目前<strong>沒有任何學生名單</strong>，直接上傳會覆蓋雲端資料！若您是剛換新裝置，請改按「⬇️ 下載」喔！
+        </div>
+      ` : '';
+
+      openModal({
+        title: isEmptyRoster ? '⚠️ 確認上傳空名單到雲端' : '⬆️ 確認上傳到雲端',
+        confirmText: isEmptyRoster ? '仍要上傳覆蓋' : '⬆️ 確認上傳',
+        confirmColor: isEmptyRoster ? 'rose' : 'emerald',
+        bodyHtml: `
+          ${emptyWarnHtml}
+          <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-xs font-bold text-emerald-900">
+            <div>👥 學生名單：${rosterCount} 人</div>
+            <div>📂 預存陣容範本：${presetsCount} 套</div>
+            <div>🏆 歷史比賽紀錄：${gamesCount} 場</div>
+          </div>
+          <p class="text-xs text-slate-600">按下確認後，會將這台裝置目前的資料上傳並覆蓋 Google 試算表中的雲端備份。</p>
+        `,
+        onConfirm: () => executeUploadToCloud(check.url)
+      });
     }
 
     async function executeUploadToCloud(validUrl) {
