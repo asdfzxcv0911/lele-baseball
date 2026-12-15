@@ -101,6 +101,20 @@
       background-color: #ecfdf5 !important;
     }
 
+    /* 範本快捷列長按左右拖拉樣式（避免平板與手機長按跳出選字與系統選單） */
+    .preset-drag-item {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .preset-drag-placeholder {
+      opacity: 0.35;
+      border-style: dashed !important;
+      border-color: #0284c7 !important;
+      background-color: #e0f2fe !important;
+      color: #0369a1 !important;
+    }
+
     /* 手機版：板凳可上場球員固定 3 個一排且單行不跨行 */
     @media (max-width: 639px) {
       #bench-dropzone {
@@ -1476,10 +1490,226 @@
       };
     }
 
+    // 預存陣容範本列長按左右拖拉排序控制器（支援平板／手機觸控長按與電腦滑鼠拖拉）
+    let presetDragInitialized = false;
+    let presetSuppressClickUntil = 0;
+    const presetDragState = {
+      timer: null,
+      active: false,
+      sourceEl: null,
+      ghostEl: null,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      offsetX: 0,
+      baseTop: 0,
+      initialOrder: ''
+    };
+
+    function handlePresetChipClick(presetId) {
+      if (Date.now() < presetSuppressClickUntil || presetDragState.active) return;
+      applyPresetById(presetId);
+    }
+
+    function initPresetBarLongPressDrag(bar) {
+      if (presetDragInitialized || !bar) return;
+      presetDragInitialized = true;
+
+      const cancelPending = () => {
+        if (presetDragState.timer) {
+          clearTimeout(presetDragState.timer);
+          presetDragState.timer = null;
+        }
+        if (!presetDragState.active) {
+          presetDragState.sourceEl = null;
+        }
+      };
+
+      const activateDrag = () => {
+        presetDragState.timer = null;
+        const chip = presetDragState.sourceEl;
+        if (!chip || !bar.contains(chip)) return;
+        if ((state.lineupPresets || []).length < 2) {
+          presetDragState.sourceEl = null;
+          return;
+        }
+
+        presetDragState.active = true;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (e) {}
+        }
+
+        const rect = chip.getBoundingClientRect();
+        presetDragState.offsetX = presetDragState.lastX - rect.left;
+        presetDragState.baseTop = rect.top;
+        presetDragState.initialOrder = Array.from(bar.querySelectorAll('.preset-drag-item'))
+          .map(el => el.dataset.presetId).join(',');
+
+        const ghost = chip.cloneNode(true);
+        ghost.removeAttribute('data-preset-id');
+        ghost.removeAttribute('onclick');
+        ghost.classList.remove('preset-drag-item');
+        ghost.style.position = 'fixed';
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top - 4}px`;
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        ghost.style.zIndex = '60';
+        ghost.style.pointerEvents = 'none';
+        ghost.style.margin = '0';
+        ghost.style.transform = 'scale(1.06)';
+        ghost.style.boxShadow = '0 10px 22px rgba(15, 23, 42, 0.22)';
+        ghost.classList.add('ring-2', 'ring-sky-500');
+        document.body.appendChild(ghost);
+        presetDragState.ghostEl = ghost;
+
+        chip.classList.add('preset-drag-placeholder');
+      };
+
+      const beginPress = (clientX, clientY, target) => {
+        const chip = target ? target.closest('.preset-drag-item') : null;
+        if (!chip || !bar.contains(chip)) return;
+        if ((state.lineupPresets || []).length < 2) return;
+
+        cancelPending();
+        presetDragState.sourceEl = chip;
+        presetDragState.startX = clientX;
+        presetDragState.startY = clientY;
+        presetDragState.lastX = clientX;
+        presetDragState.lastY = clientY;
+        presetDragState.timer = setTimeout(activateDrag, 280);
+      };
+
+      const handleMove = (clientX, clientY, e) => {
+        if (!presetDragState.sourceEl) return;
+        presetDragState.lastX = clientX;
+        presetDragState.lastY = clientY;
+
+        if (!presetDragState.active) {
+          if (Math.hypot(clientX - presetDragState.startX, clientY - presetDragState.startY) > 8) {
+            cancelPending();
+          }
+          return;
+        }
+
+        if (e && e.cancelable) e.preventDefault();
+        if (presetDragState.ghostEl) {
+          presetDragState.ghostEl.style.left = `${clientX - presetDragState.offsetX}px`;
+          presetDragState.ghostEl.style.top = `${presetDragState.baseTop - 4}px`;
+        }
+
+        // 靠近範本列左右邊緣時自動橫向捲動
+        const bRect = bar.getBoundingClientRect();
+        if (clientX < bRect.left + 36) {
+          bar.scrollLeft -= 10;
+        } else if (clientX > bRect.right - 36) {
+          bar.scrollLeft += 10;
+        }
+
+        // 即時交換範本按鈕左右位置預覽
+        const items = Array.from(bar.querySelectorAll('.preset-drag-item'));
+        if (items.length <= 1) return;
+
+        const firstItem = items[0];
+        const lastItem = items[items.length - 1];
+        if (clientX < firstItem.getBoundingClientRect().left && firstItem !== presetDragState.sourceEl) {
+          bar.insertBefore(presetDragState.sourceEl, firstItem);
+          return;
+        }
+        if (clientX > lastItem.getBoundingClientRect().right && lastItem !== presetDragState.sourceEl) {
+          bar.appendChild(presetDragState.sourceEl);
+          return;
+        }
+
+        for (const item of items) {
+          if (item === presetDragState.sourceEl) continue;
+          const r = item.getBoundingClientRect();
+          if (clientX >= r.left && clientX <= r.right) {
+            const midX = r.left + r.width / 2;
+            if (clientX < midX) {
+              bar.insertBefore(presetDragState.sourceEl, item);
+            } else {
+              bar.insertBefore(presetDragState.sourceEl, item.nextSibling);
+            }
+            break;
+          }
+        }
+      };
+
+      const finishPress = () => {
+        if (presetDragState.timer) {
+          clearTimeout(presetDragState.timer);
+          presetDragState.timer = null;
+        }
+        if (!presetDragState.active) {
+          presetDragState.sourceEl = null;
+          return;
+        }
+
+        presetSuppressClickUntil = Date.now() + 350;
+        const sourceEl = presetDragState.sourceEl;
+        const initialOrder = presetDragState.initialOrder;
+        if (presetDragState.ghostEl) {
+          presetDragState.ghostEl.remove();
+          presetDragState.ghostEl = null;
+        }
+        if (sourceEl) {
+          sourceEl.classList.remove('preset-drag-placeholder');
+        }
+        presetDragState.active = false;
+        presetDragState.sourceEl = null;
+
+        const newIds = Array.from(bar.querySelectorAll('.preset-drag-item'))
+          .map(el => el.dataset.presetId);
+        if (newIds.join(',') !== initialOrder && newIds.length === state.lineupPresets.length) {
+          const map = new Map(state.lineupPresets.map(p => [p.id, p]));
+          state.lineupPresets = newIds.map(id => map.get(id)).filter(Boolean);
+          saveState();
+          renderPresetsBar();
+          showToast('已調整範本排序', 'success');
+        }
+      };
+
+      bar.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        beginPress(t.clientX, t.clientY, e.target);
+      }, { passive: true });
+
+      bar.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        beginPress(e.clientX, e.clientY, e.target);
+      });
+
+      bar.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('.preset-drag-item') || presetDragState.timer || presetDragState.active) {
+          e.preventDefault();
+        }
+      });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!presetDragState.sourceEl || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        handleMove(t.clientX, t.clientY, e);
+      }, { passive: false });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!presetDragState.sourceEl) return;
+        handleMove(e.clientX, e.clientY, e);
+      });
+
+      window.addEventListener('touchend', finishPress);
+      window.addEventListener('touchcancel', finishPress);
+      window.addEventListener('mouseup', finishPress);
+    }
+
     // 渲染球場上方的預存陣容快捷切換列（僅於賽前且已有範本時顯示，保持極簡）
     function renderPresetsBar() {
       const bar = document.getElementById('presets-quick-bar');
       if (!bar) return;
+
+      initPresetBarLongPressDrag(bar);
 
       const sq = curSquad();
       const isLive = sq.gameStatus === 'LIVE';
@@ -1493,6 +1723,7 @@
 
       bar.classList.remove('hidden');
       const { isDirty } = getActivePresetDirtyState();
+      const dragHint = presets.length > 1 ? '（長按可左右拖拉排序）' : '';
 
       const chipsHtml = presets.map(preset => {
         const isActive = sq.activePresetId === preset.id;
@@ -1504,9 +1735,9 @@
           : '';
 
         return `
-          <button type="button" onclick="applyPresetById('${preset.id}')"
-            title="${isActive ? `目前使用中：「${escapeHtml(preset.name)}」${isDirty ? '（已修改未更新）' : ''}` : `點擊一鍵套入「${escapeHtml(preset.name)}」至${squadLabelPrefix('')}球場`}"
-            class="h-7 px-2.5 rounded-lg border font-bold transition flex items-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 ${btnCls}">
+          <button type="button" data-preset-id="${preset.id}" onclick="handlePresetChipClick('${preset.id}')"
+            title="${isActive ? `目前使用中：「${escapeHtml(preset.name)}」${isDirty ? '（已修改未更新）' : ''}` : `點擊一鍵套入「${escapeHtml(preset.name)}」至${squadLabelPrefix('')}球場`}${dragHint}"
+            class="preset-drag-item h-7 px-2.5 rounded-lg border font-bold transition flex items-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 ${btnCls}">
             ${dirtyDot}
             <span class="font-black max-w-[100px] truncate">${escapeHtml(preset.name)}</span>
           </button>
