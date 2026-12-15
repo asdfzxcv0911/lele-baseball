@@ -458,12 +458,9 @@
               <span>↩️</span><span class="hidden sm:inline">復原</span>
             </button>
 
-            <button id="btn-field-settings" type="button" onclick="toggleFieldSettings()"
-              class="h-9 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition flex items-center gap-1.5">
+            <button id="btn-field-settings" type="button" onclick="toggleFieldSettings()" title="工具與設定"
+              class="h-9 w-9 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-sm font-bold transition flex items-center justify-center">
               <span>⚙️</span>
-              <span>工具與設定</span>
-              <span id="settings-summary-badge" class="hidden sm:inline text-[11px] px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-slate-500 font-bold">9人・女≥3</span>
-              <span id="settings-chevron" class="text-[10px] text-slate-400 transition-transform duration-150">▼</span>
             </button>
           </div>
         </div>
@@ -2660,8 +2657,8 @@
       if (chevron) chevron.classList.toggle('rotate-180', fieldSettingsOpen);
       if (settingsBtn) {
         settingsBtn.className = fieldSettingsOpen
-          ? 'h-9 px-3 rounded-xl bg-slate-900 text-white border border-slate-900 text-xs font-bold transition flex items-center gap-1.5 shadow-sm'
-          : 'h-9 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition flex items-center gap-1.5';
+          ? 'h-9 w-9 rounded-xl bg-slate-900 text-white border border-slate-900 text-sm font-bold transition flex items-center justify-center shadow-sm'
+          : 'h-9 w-9 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-sm font-bold transition flex items-center justify-center';
       }
       if (summary) {
         const femaleText = state.minFemaleOnField > 0 ? `女≥${state.minFemaleOnField}` : '女不限';
