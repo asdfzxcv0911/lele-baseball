@@ -1492,17 +1492,30 @@
       }
 
       bar.classList.remove('hidden');
+      const { isDirty } = getActivePresetDirtyState();
 
       const chipsHtml = presets.map(preset => {
         const stats = analyzePresetStats(preset);
         const fOk = state.minFemaleOnField === 0 || stats.femaleCount >= state.minFemaleOnField;
+        const isActive = sq.activePresetId === preset.id;
+        const btnCls = isActive
+          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm ring-2 ring-emerald-200'
+          : 'bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border-slate-200 hover:border-emerald-300';
+        const subCls = isActive ? 'text-emerald-100' : 'text-slate-400';
+        const fCls = isActive
+          ? (fOk ? 'text-white font-bold' : 'text-amber-200 font-black')
+          : (fOk ? 'text-pink-600' : 'text-rose-600 font-black');
+        const dirtyDot = (isActive && isDirty)
+          ? '<span title="目前陣容已修改，尚未更新回此範本" class="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0"></span>'
+          : '';
 
         return `
           <button type="button" onclick="applyPresetById('${preset.id}')"
-            title="點擊一鍵套入「${escapeHtml(preset.name)}」至${squadLabelPrefix('')}球場"
-            class="h-7 px-2.5 rounded-lg border font-bold transition flex items-center gap-1.5 shrink-0 whitespace-nowrap bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border-slate-200 hover:border-emerald-300 active:scale-95">
+            title="${isActive ? `目前使用中：「${escapeHtml(preset.name)}」${isDirty ? '（已修改未更新）' : ''}` : `點擊一鍵套入「${escapeHtml(preset.name)}」至${squadLabelPrefix('')}球場`}"
+            class="h-7 px-2.5 rounded-lg border font-bold transition flex items-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 ${btnCls}">
+            ${dirtyDot}
             <span class="font-black max-w-[100px] truncate">${escapeHtml(preset.name)}</span>
-            <span class="text-[10px] text-slate-400 font-semibold">${preset.fieldSize}人・<span class="${fOk ? 'text-pink-600' : 'text-rose-600 font-black'}">女${stats.femaleCount}${!fOk ? '!' : ''}</span></span>
+            <span class="text-[10px] ${subCls} font-semibold">${preset.fieldSize}人・<span class="${fCls}">女${stats.femaleCount}${!fOk ? '!' : ''}</span></span>
           </button>
         `;
       }).join('');
