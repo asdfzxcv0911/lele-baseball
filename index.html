@@ -237,14 +237,14 @@
 
   <!-- 頂部導覽列 -->
   <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
+    <div class="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-6 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
       <!-- 品牌與標題 -->
-      <div class="flex items-center justify-between w-full sm:w-auto gap-2.5">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-inner text-lg sm:text-xl">
+      <div class="flex items-center justify-between w-full sm:w-auto gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-inner text-base shrink-0">
             ⚾
           </div>
-          <h1 class="text-sm sm:text-lg font-black tracking-wide leading-tight">
+          <h1 class="text-sm lg:text-base font-black tracking-wide leading-tight whitespace-nowrap">
             樂樂棒球攻守智能系統
           </h1>
         </div>
@@ -253,18 +253,18 @@
       </div>
 
       <!-- 主分頁切換與桌機版雲端快捷同步區 -->
-      <div class="flex items-center gap-2 w-full sm:w-auto">
-        <nav class="flex bg-slate-800 p-1 rounded-xl border border-slate-700 flex-1 sm:flex-none justify-between sm:justify-start">
+      <div class="flex items-center gap-1.5 lg:gap-2 w-full sm:w-auto justify-end min-w-0">
+        <nav class="flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700 flex-1 sm:flex-none justify-between sm:justify-start gap-0.5">
           <button onclick="switchTab('roster')" id="tab-btn-roster"
-            class="tab-btn flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5">
+            class="tab-btn flex-1 sm:flex-none h-7 px-2 lg:px-3 py-0 rounded-lg text-[11px] font-bold leading-none transition-all flex items-center justify-center gap-1 whitespace-nowrap">
             <span>👥</span> <span>1.學生與守位</span>
           </button>
           <button onclick="switchTab('field')" id="tab-btn-field"
-            class="tab-btn flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5">
+            class="tab-btn flex-1 sm:flex-none h-7 px-2 lg:px-3 py-0 rounded-lg text-[11px] font-bold leading-none transition-all flex items-center justify-center gap-1 whitespace-nowrap">
             <span>⚾</span> <span>2.攻守球場</span>
           </button>
           <button onclick="switchTab('score')" id="tab-btn-score"
-            class="tab-btn flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5">
+            class="tab-btn flex-1 sm:flex-none h-7 px-2 lg:px-3 py-0 rounded-lg text-[11px] font-bold leading-none transition-all flex items-center justify-center gap-1 whitespace-nowrap">
             <span>📊</span> <span>3.計分與殘壘</span>
           </button>
         </nav>
@@ -1929,8 +1929,8 @@
         if (view) view.classList.toggle('hidden', !isActive);
         if (btn) {
           btn.className = isActive
-            ? 'tab-btn flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-1.5 bg-emerald-500 text-white shadow'
-            : 'tab-btn flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 text-slate-300 hover:text-white hover:bg-slate-700';
+            ? 'tab-btn flex-1 sm:flex-none h-7 px-2 lg:px-3 py-0 rounded-lg text-[11px] font-black leading-none transition-all flex items-center justify-center gap-1 whitespace-nowrap bg-emerald-500 text-white shadow'
+            : 'tab-btn flex-1 sm:flex-none h-7 px-2 lg:px-3 py-0 rounded-lg text-[11px] font-bold leading-none transition-all flex items-center justify-center gap-1 whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-700';
         }
       });
       clearSelection();
@@ -5035,8 +5035,8 @@
         if (mobileWrap) {
           mobileWrap.innerHTML = `
             <button type="button" onclick="openCloudSyncModal(true)"
-              class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center gap-1.5 transition">
-              <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+              class="h-[34px] px-2.5 py-0 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold leading-none text-sky-300 flex items-center gap-1.5 whitespace-nowrap transition">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
               <span>☁️ 雲端設定</span>
             </button>
           `;
@@ -5044,8 +5044,8 @@
         if (desktopWrap) {
           desktopWrap.innerHTML = `
             <button type="button" onclick="openCloudSyncModal(true)"
-              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center gap-1.5 transition">
-              <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+              class="h-[34px] px-2.5 py-0 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold leading-none text-sky-300 flex items-center gap-1.5 whitespace-nowrap transition">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
               <span>☁️ 雲端設定</span>
             </button>
           `;
@@ -5060,17 +5060,17 @@
 
       if (mobileWrap) {
         mobileWrap.innerHTML = `
-          <div class="inline-flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700" title="${escapeHtml(titleTip)}">
+          <div class="inline-flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700 gap-0.5" title="${escapeHtml(titleTip)}">
             <button type="button" onclick="uploadToCloud(true)" ${disabledAttr} title="一鍵上傳到雲端"
-              class="px-2 py-1.5 rounded-lg hover:bg-emerald-600/30 text-emerald-300 text-xs font-black transition disabled:opacity-40 active:scale-95">
+              class="h-7 px-2 py-0 rounded-lg hover:bg-emerald-600/30 text-emerald-300 text-[11px] font-black leading-none transition disabled:opacity-40 active:scale-95 flex items-center justify-center">
               ${upIcon}
             </button>
             <button type="button" onclick="downloadFromCloud()" ${disabledAttr} title="一鍵從雲端讀取"
-              class="px-2 py-1.5 rounded-lg hover:bg-sky-600/30 text-sky-300 text-xs font-black transition disabled:opacity-40 active:scale-95">
+              class="h-7 px-2 py-0 rounded-lg hover:bg-sky-600/30 text-sky-300 text-[11px] font-black leading-none transition disabled:opacity-40 active:scale-95 flex items-center justify-center">
               ${downIcon}
             </button>
             <button type="button" onclick="openCloudSyncModal(false)" title="雲端同步狀態與設定"
-              class="px-2 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 text-xs font-bold transition flex items-center gap-1">
+              class="h-7 px-2 py-0 rounded-lg hover:bg-slate-700 text-slate-300 text-[11px] font-bold leading-none transition flex items-center gap-1">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
               <span>☁️</span>
             </button>
@@ -5080,17 +5080,17 @@
 
       if (desktopWrap) {
         desktopWrap.innerHTML = `
-          <div class="inline-flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 gap-0.5" title="${escapeHtml(titleTip)}">
+          <div class="inline-flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700 gap-0.5" title="${escapeHtml(titleTip)}">
             <button type="button" onclick="uploadToCloud(true)" ${disabledAttr}
-              class="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-black transition disabled:opacity-40 flex items-center gap-1 active:scale-95">
+              class="h-7 px-2 py-0 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-[11px] font-black leading-none transition disabled:opacity-40 flex items-center gap-1 whitespace-nowrap active:scale-95">
               <span>${upIcon}</span><span>上傳</span>
             </button>
             <button type="button" onclick="downloadFromCloud()" ${disabledAttr}
-              class="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white text-xs font-black transition disabled:opacity-40 flex items-center gap-1 active:scale-95">
+              class="h-7 px-2 py-0 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white text-[11px] font-black leading-none transition disabled:opacity-40 flex items-center gap-1 whitespace-nowrap active:scale-95">
               <span>${downIcon}</span><span>下載</span>
             </button>
             <button type="button" onclick="openCloudSyncModal(false)" title="雲端狀態、手機快速連結與設定"
-              class="px-2 py-1.5 rounded-lg hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition flex items-center gap-1">
+              class="h-7 px-2 py-0 rounded-lg hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-bold leading-none transition flex items-center gap-1 whitespace-nowrap">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.9)]"></span>
               <span>⚙️</span>
             </button>
