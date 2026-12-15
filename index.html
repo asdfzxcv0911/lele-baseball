@@ -287,6 +287,30 @@
     </div>
   </header>
 
+  <!-- 訪客試排沙盒模式頂部提示條（透過分享連結開啟時顯示，與雲端及本機存檔完全隔離） -->
+  <div id="guest-sandbox-banner" class="hidden bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 text-slate-950 shadow-md px-3 sm:px-6 py-2 border-b border-amber-600/20">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs sm:text-sm font-black min-w-0">
+        <span class="px-2 py-0.5 rounded-lg bg-slate-900 text-amber-300 text-[11px] shrink-0">👀 試排模式</span>
+        <span id="guest-sandbox-banner-text" class="truncate">可自由換位、看範本與計分，不會動到雲端與原檔</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" onclick="resetGuestSandboxToOriginal()"
+          class="h-7 px-2.5 rounded-lg bg-white/85 hover:bg-white text-slate-900 text-[11px] font-black shadow-sm transition active:scale-95">
+          🔄 還原原版
+        </button>
+        <button type="button" onclick="openShareSandboxModal()"
+          class="h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 text-[11px] font-black shadow-sm transition active:scale-95">
+          🔗 傳回我的排法
+        </button>
+        <button type="button" onclick="exitGuestSandboxMode()"
+          class="h-7 px-2.5 rounded-lg bg-slate-900/15 hover:bg-slate-900/25 text-slate-900 text-[11px] font-bold transition">
+          ✕ 離開
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 選取中浮動提示條（手機與電腦點選移動模式必備） -->
   <div id="selection-banner" class="hidden sticky top-[64px] sm:top-[64px] z-30 bg-gradient-to-r from-indigo-600 to-sky-600 text-white shadow-md px-4 py-2.5">
     <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
@@ -496,7 +520,7 @@
           <!-- 排陣快捷動作列 -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <span class="text-[11px] font-bold text-slate-400">排陣快捷工具</span>
-            <div class="flex flex-nowrap items-center gap-1.5 w-full sm:w-auto">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto">
               <button id="btn-auto-assign" type="button" onclick="smartAutoAssign()"
                 class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] sm:text-xs font-black transition flex items-center justify-center gap-1 whitespace-nowrap">
                 <span class="hidden sm:inline">✨</span><span>自動排陣</span>
@@ -508,6 +532,10 @@
               <button type="button" onclick="openManagePresetsModal()"
                 class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap">
                 <span class="hidden sm:inline">📂</span><span>管理陣容</span>
+              </button>
+              <button type="button" onclick="openShareSandboxModal()"
+                class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] sm:text-xs font-black transition flex items-center justify-center gap-1 whitespace-nowrap">
+                <span>🔗</span><span>分享試排</span>
               </button>
               <button onclick="confirmResetLineupOnly()" id="btn-clear-field" type="button"
                 class="flex-1 sm:flex-none h-8 px-1.5 sm:px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 whitespace-nowrap">
@@ -1187,6 +1215,8 @@
     }
 
     function saveState() {
+      // 訪客試排沙盒模式下絕不覆蓋對方本機存檔
+      if (typeof isGuestSandboxMode !== 'undefined' && isGuestSandboxMode) return;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) {
@@ -2257,6 +2287,10 @@
     }
 
     function switchTab(tabName) {
+      // 訪客試排模式僅開放【2.攻守球場】與【3.計分與殘壘】
+      if (typeof isGuestSandboxMode !== 'undefined' && isGuestSandboxMode && tabName === 'roster') {
+        tabName = 'field';
+      }
       state.activeTab = tabName;
       ['roster', 'field', 'score'].forEach(t => {
         const view = document.getElementById(`view-${t}`);
@@ -5952,6 +5986,13 @@
       const mobileWrap = document.getElementById('cloud-controls-mobile');
       const desktopWrap = document.getElementById('cloud-controls-desktop');
 
+      // 訪客試排沙盒模式完全隱藏雲端同步按鈕，杜絕誤觸或窺探試算表設定
+      if (typeof isGuestSandboxMode !== 'undefined' && isGuestSandboxMode) {
+        if (mobileWrap) mobileWrap.innerHTML = '';
+        if (desktopWrap) desktopWrap.innerHTML = '';
+        return;
+      }
+
       const upIcon = (isCloudBusy && cloudBusyAction === 'upload') ? '⏳' : '⬆️';
       const downIcon = (isCloudBusy && cloudBusyAction === 'download') ? '⏳' : '⬇️';
       const disabledAttr = isCloudBusy ? 'disabled' : '';
@@ -8339,10 +8380,21 @@
     });
 
     window.onload = function () {
+      // 若網址為訪客分享試排連結，先啟用沙盒旗標避免初始化寫入對方本機存檔
+      const hasShareHash = /^#share=/.test(window.location.hash || '');
+      if (hasShareHash) {
+        isGuestSandboxMode = true;
+      }
+
       loadCloudConfig();
       loadInitialState();
-      switchTab(state.activeTab || 'field');
-      checkCloudMagicLinkOnLoad();
+      switchTab(hasShareHash ? 'field' : (state.activeTab || 'field'));
+
+      if (hasShareHash) {
+        checkShareLinkOnLoad();
+      } else {
+        checkCloudMagicLinkOnLoad();
+      }
 
       // 依裝置螢幕或視窗寬度變化，自動等比例調整球場守備格子大小與版面模式
       const stage = document.getElementById('field-stage');
@@ -8676,339 +8728,393 @@
       renderSubPlanModalBody();
     }
 
-    function deleteSubPlanStep(idx) {
-      const { steps } = getSubPlanContext();
-      if (idx < 0 || idx >= steps.length) return;
-      steps.splice(idx, 1);
-      saveState();
-      updateSubPlanButtonBadge();
-      renderSubPlanModalBody();
-      showToast('已移除該替補步驟', 'info');
+    /*************************************************************************
+     * 獨立外掛模組：全套試排分享連結與訪客沙盒模式（與雲端／本機存檔完全隔離）
+     *************************************************************************/
+    let isGuestSandboxMode = false;
+    let guestOriginalSnapshot = null;
+    let guestShareNote = '';
+    let latestGeneratedShareUrl = '';
+    let latestSharePayloadObj = null;
+
+    // 將位元組陣列編碼為 URL 安全的 Base64Url 字串
+    function shareBytesToBase64Url(bytes) {
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
     }
 
-    function clearAllSubPlanSteps() {
-      const { steps } = getSubPlanContext();
-      if (steps.length === 0) return;
-      steps.length = 0;
-      saveState();
-      updateSubPlanButtonBadge();
-      renderSubPlanModalBody();
-      showToast('已清空替補計畫步驟', 'info');
+    // 將 Base64Url 字串解碼回 Uint8Array
+    function shareBase64UrlToBytes(b64url) {
+      const padded = b64url.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64url.length + 3) % 4);
+      const binary = atob(padded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
     }
 
-    // 渲染「📋 替補計畫」彈窗內部畫面
-    function renderSubPlanModalBody() {
-      const root = document.getElementById('sub-plan-modal-root');
-      if (!root) return;
+    // 使用瀏覽器原生 CompressionStream (deflate-raw) 壓縮；不支援時自動退回純 UTF-8 編碼
+    async function encodeSharePayloadToToken(payloadObj) {
+      const jsonStr = JSON.stringify(payloadObj);
+      const rawBytes = new TextEncoder().encode(jsonStr);
 
-      const ctx = getSubPlanContext();
-      const steps = ctx.steps;
-      const { results, finalSim, errorCount, warningCount } = evaluateAllSubPlanSteps(steps);
-      const activePos = getActivePositions();
-
-      // 整體狀態徽章
-      let summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold">尚無步驟</span>`;
-      if (steps.length > 0) {
-        if (errorCount > 0) {
-          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black">🚨 ${errorCount} 項規則/狀態衝突</span>`;
-        } else if (warningCount > 0) {
-          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-black">⚡ ${warningCount} 項跨位提醒</span>`;
-        } else {
-          summaryBadgeHtml = `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black">✅ ${steps.length} 步皆符合規則</span>`;
+      if (typeof CompressionStream !== 'undefined') {
+        try {
+          const cs = new CompressionStream('deflate-raw');
+          const writer = cs.writable.getWriter();
+          writer.write(rawBytes);
+          writer.close();
+          const compressedBuf = await new Response(cs.readable).arrayBuffer();
+          const compressedBytes = new Uint8Array(compressedBuf);
+          if (compressedBytes.length < rawBytes.length) {
+            return 'z_' + shareBytesToBase64Url(compressedBytes);
+          }
+        } catch (err) {
+          console.warn('壓縮失敗，改用標準編碼:', err);
         }
       }
+      return 'u_' + shareBytesToBase64Url(rawBytes);
+    }
 
-      // 已排定步驟清單 HTML
-      const stepsHtml = steps.length === 0
-        ? `<div class="p-6 rounded-2xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-400 space-y-1">
-            <div class="font-bold text-slate-500">尚未設定預定替補步驟</div>
-            <div>請從下方新增「🔄 換人上場」或「🛡️ 守備換防」順序，系統會自動幫您檢查女生人數與守位專長。</div>
-          </div>`
-        : steps.map((step, idx) => {
-            const check = results[idx];
-            const hasErr = check.errors.length > 0;
-            const hasWarn = check.warnings.length > 0;
-            const cardBorder = hasErr
-              ? 'border-rose-300 bg-rose-50/40'
-              : hasWarn
-                ? 'border-amber-300 bg-amber-50/40'
-                : 'border-slate-200 bg-white';
+    // 解碼分享連結 Token（自動相容壓縮版 z_ 與純編碼版 u_）
+    async function decodeShareTokenToPayload(token) {
+      if (!token || typeof token !== 'string') throw new Error('分享連結格式無效');
+      const mode = token.slice(0, 2);
+      const body = token.slice(2);
+      const bytes = shareBase64UrlToBytes(body);
 
-            let descHtml = '';
-            if (step.action === 'SUB') {
-              const outStu = getStudentById(step.outId);
-              const inStu = getStudentById(step.inId);
-              const posNote = step.targetPos
-                ? `<span class="text-sky-700 font-bold">・上場守【${POSITIONS_META[step.targetPos]?.name || step.targetPos}】</span>`
-                : `<span class="text-slate-500">・接替原守位</span>`;
-              descHtml = `
-                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-black">
-                  <span class="text-rose-600">⬇️ ${outStu ? `${escapeHtml(outStu.name)}(${outStu.gender})` : '(已刪除)'}</span>
-                  <span class="text-slate-400">➔</span>
-                  <span class="text-emerald-700">⬆️ ${inStu ? `${escapeHtml(inStu.name)}(${inStu.gender})` : '(已刪除)'}</span>
-                  ${posNote}
-                </div>
-              `;
-            } else {
-              const nameA = getStudentById(finalSim.defense[step.posB])?.name || '';
-              const nameB = getStudentById(finalSim.defense[step.posA])?.name || '';
-              descHtml = `
-                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-black text-slate-800">
-                  <span>🛡️ ${POSITIONS_META[step.posA]?.name || step.posA}${nameB ? `(${escapeHtml(nameB)})` : ''}</span>
-                  <span class="text-sky-600">⇄</span>
-                  <span>${POSITIONS_META[step.posB]?.name || step.posB}${nameA ? `(${escapeHtml(nameA)})` : ''}</span>
-                </div>
-              `;
-            }
+      if (mode === 'z_') {
+        if (typeof DecompressionStream === 'undefined') {
+          throw new Error('此瀏覽器版本過舊，無法解壓縮分享連結，請更新瀏覽器後重試');
+        }
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(bytes);
+        writer.close();
+        const rawBuf = await new Response(ds.readable).arrayBuffer();
+        const jsonStr = new TextDecoder().decode(rawBuf);
+        return JSON.parse(jsonStr);
+      }
 
-            const alertsHtml = [
-              ...check.errors.map(e => `<div class="px-2.5 py-1.5 rounded-lg bg-rose-100/90 border border-rose-300 text-rose-800 text-[11px] font-black">🚨 ${escapeHtml(e)}</div>`),
-              ...check.warnings.map(w => `<div class="px-2.5 py-1.5 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-900 text-[11px] font-bold">⚡ ${escapeHtml(w)}</div>`),
-              (!hasErr && !hasWarn)
-                ? `<div class="text-[11px] font-bold text-emerald-700">✅ 檢查通過（執行後場上女生 ${check.femaleCount} 人）</div>`
-                : ''
-            ].join('');
+      if (mode === 'u_') {
+        const jsonStr = new TextDecoder().decode(bytes);
+        return JSON.parse(jsonStr);
+      }
 
-            return `
-              <div class="p-3 rounded-2xl border-2 ${cardBorder} space-y-2 transition">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="space-y-1 min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-black">第 ${idx + 1} 步</span>
-                      <span class="px-2 py-0.5 rounded-md text-[11px] font-black ${
-                        step.action === 'SUB' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'
-                      }">${step.action === 'SUB' ? '🔄 換人上場' : '🛡️ 守備換防'}</span>
-                      ${step.note ? `<span class="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[11px] font-bold">🏷️ ${escapeHtml(step.note)}</span>` : ''}
-                    </div>
-                    ${descHtml}
-                  </div>
+      throw new Error('未知的分享連結版本');
+    }
 
-                  <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" onclick="moveSubPlanStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="上移順序"
-                      class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black flex items-center justify-center">▲</button>
-                    <button type="button" onclick="moveSubPlanStep(${idx}, 1)" ${idx === steps.length - 1 ? 'disabled' : ''} title="下移順序"
-                      class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 text-slate-700 text-xs font-black flex items-center justify-center">▼</button>
-                    <button type="button" onclick="deleteSubPlanStep(${idx})" title="刪除此步驟"
-                      class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center justify-center">🗑️</button>
-                  </div>
-                </div>
-                <div class="space-y-1">${alertsHtml}</div>
-              </div>
-            `;
-          }).join('');
+    // 打包「全套」試排內容（名單＋賽制＋球場＋所有範本與替補計畫＋計分表；絕不含雲端網址與密碼）
+    function buildFullSharePayload(note = '') {
+      return {
+        v: 1,
+        note: String(note || '').trim(),
+        createdAt: new Date().toLocaleString('zh-TW', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }),
+        fieldSize: state.fieldSize,
+        minFemaleOnField: state.minFemaleOnField,
+        dualSquadMode: !!state.dualSquadMode,
+        activeSquad: state.activeSquad || 'A',
+        preventSquadOverlap: !!state.preventSquadOverlap,
+        rosterCustomOrder: !!state.rosterCustomOrder,
+        roster: JSON.parse(JSON.stringify(state.roster || [])),
+        squads: JSON.parse(JSON.stringify(state.squads || {})),
+        lineupPresets: JSON.parse(JSON.stringify(state.lineupPresets || [])),
+        currentGame: JSON.parse(JSON.stringify(state.currentGame || createEmptyGame()))
+      };
+    }
 
-      // 依前面步驟推演後的最新場上／板凳名單，生成新增表單下拉選項
-      const activeIdsAfterPlan = getSimActiveIds(finalSim);
-      const onFieldStudents = [];
-      finalSim.lineup.forEach((pid, slotIdx) => {
-        const stu = getStudentById(pid);
-        if (stu) {
-          const pos = getSimDefensePos(finalSim, pid);
-          onFieldStudents.push({ stu, slotIdx, pos });
+    // 將解碼後的分享資料套入記憶體中的 state（不寫入 localStorage）
+    function applySharePayloadToState(payload) {
+      if (!payload || !Array.isArray(payload.roster)) {
+        throw new Error('分享資料內容不完整');
+      }
+      state.fieldSize = payload.fieldSize === 10 ? 10 : 9;
+      state.minFemaleOnField = typeof payload.minFemaleOnField === 'number' ? payload.minFemaleOnField : 3;
+      state.dualSquadMode = !!payload.dualSquadMode;
+      state.activeSquad = payload.dualSquadMode ? (payload.activeSquad === 'B' ? 'B' : 'A') : 'A';
+      state.preventSquadOverlap = typeof payload.preventSquadOverlap === 'boolean' ? payload.preventSquadOverlap : true;
+      state.rosterCustomOrder = !!payload.rosterCustomOrder;
+      state.roster = JSON.parse(JSON.stringify(payload.roster));
+      state.squads = JSON.parse(JSON.stringify(payload.squads || {
+        A: createEmptySquad('A 陣容', state.fieldSize),
+        B: createEmptySquad('B 陣容', state.fieldSize)
+      }));
+      state.lineupPresets = Array.isArray(payload.lineupPresets)
+        ? JSON.parse(JSON.stringify(payload.lineupPresets))
+        : [];
+      state.currentGame = payload.currentGame
+        ? JSON.parse(JSON.stringify(payload.currentGame))
+        : createEmptyGame();
+      // 沙盒不帶入原主人的歷史紀錄，保持乾淨與隱私
+      state.savedGames = [];
+
+      normalizeRosterOrderAndNumbers();
+      normalizeLineupAndDefense();
+      normalizeCurrentGame();
+      undoStack = [];
+      clearSelection();
+    }
+
+    // 更新訪客試排模式介面狀態（隱藏學生名冊分頁與雲端按鈕，顯示頂部沙盒提示條）
+    function updateGuestSandboxUI() {
+      const banner = document.getElementById('guest-sandbox-banner');
+      const bannerText = document.getElementById('guest-sandbox-banner-text');
+      const rosterTabBtn = document.getElementById('tab-btn-roster');
+
+      if (banner) banner.classList.toggle('hidden', !isGuestSandboxMode);
+      if (rosterTabBtn) rosterTabBtn.classList.toggle('hidden', isGuestSandboxMode);
+
+      if (isGuestSandboxMode && bannerText) {
+        const notePrefix = guestShareNote ? `「${guestShareNote}」— ` : '';
+        bannerText.textContent = `${notePrefix}可自由換位、看範本與計分，不會動到雲端與原檔`;
+      }
+
+      updateCloudHeaderIndicator();
+    }
+
+    // 進入訪客試排沙盒模式
+    function enterGuestSandboxMode(payload, showWelcomeToast = true) {
+      isGuestSandboxMode = true;
+      guestOriginalSnapshot = JSON.stringify(payload);
+      guestShareNote = payload.note || '';
+
+      applySharePayloadToState(payload);
+      updateGuestSandboxUI();
+      switchTab('field');
+
+      if (showWelcomeToast) {
+        showToast(
+          guestShareNote
+            ? `👀 已進入試排模式「${guestShareNote}」（可自由調整，不影響雲端）`
+            : '👀 已進入訪客試排模式！可自由換位與計分，不影響雲端設定',
+          'success'
+        );
+      }
+    }
+
+    // 一鍵還原回最初收到的分享版本
+    function resetGuestSandboxToOriginal() {
+      if (!isGuestSandboxMode || !guestOriginalSnapshot) return;
+      try {
+        const original = JSON.parse(guestOriginalSnapshot);
+        applySharePayloadToState(original);
+        renderAll();
+        showToast('🔄 已還原成最初收到的原始版本！', 'info');
+      } catch (err) {
+        showToast('還原失敗，請重新開啟分享連結', 'error');
+      }
+    }
+
+    // 離開訪客試排模式，恢復本機自己的完整系統與雲端設定
+    function exitGuestSandboxMode() {
+      openModal({
+        title: '🚪 離開訪客試排模式',
+        confirmText: '確認離開',
+        confirmColor: 'indigo',
+        bodyHtml: `
+          <p class="text-xs sm:text-sm text-slate-700">離開後將關閉此次試排畫面，並回到這台裝置原本的系統資料（若想保留剛才試排的結果，請先按「🔗 傳回我的排法」或「📷 存圖」）。</p>
+        `,
+        onConfirm: () => {
+          isGuestSandboxMode = false;
+          guestOriginalSnapshot = null;
+          guestShareNote = '';
+          if (window.history && window.history.replaceState && /^#share=/.test(window.location.hash || '')) {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+          loadCloudConfig();
+          loadInitialState();
+          updateGuestSandboxUI();
+          switchTab('field');
+          showToast('已離開試排模式，恢復您原本的系統資料', 'info');
         }
       });
-      activeIdsAfterPlan.forEach(pid => {
-        if (!onFieldStudents.some(x => x.stu.id === pid)) {
-          const stu = getStudentById(pid);
-          if (stu) onFieldStudents.push({ stu, slotIdx: -1, pos: getSimDefensePos(finalSim, pid) });
-        }
-      });
+    }
 
-      const benchCandidates = state.roster.filter(
-        s => !activeIdsAfterPlan.has(s.id) && !finalSim.subbedOut.has(s.id) && !isOverlapLocked(s.id)
+    // 網頁載入時偵測 #share=... 並自動進入訪客試排沙盒模式
+    async function checkShareLinkOnLoad() {
+      try {
+        const hash = window.location.hash || '';
+        const match = hash.match(/^#share=([^&]+)/);
+        if (!match) {
+          isGuestSandboxMode = false;
+          updateGuestSandboxUI();
+          return;
+        }
+        const token = decodeURIComponent(match[1]);
+        const payload = await decodeShareTokenToPayload(token);
+        enterGuestSandboxMode(payload, true);
+      } catch (err) {
+        console.error('解析分享試排連結失敗:', err);
+        isGuestSandboxMode = false;
+        updateGuestSandboxUI();
+        renderAll();
+        showToast(`⚠️ 無法讀取分享連結：${err.message || '連結可能不完整或已損毀'}`, 'error');
+      }
+    }
+
+    // 依目前備註即時重新產生分享連結並更新視窗狀態
+    async function refreshShareLinkPreview() {
+      const noteInput = document.getElementById('share-note-input');
+      const urlBox = document.getElementById('share-url-output');
+      const lengthBadge = document.getElementById('share-url-length-badge');
+      const copyBtn = document.getElementById('btn-copy-share-url');
+
+      const note = noteInput ? noteInput.value.trim() : '';
+      latestSharePayloadObj = buildFullSharePayload(note);
+
+      try {
+        const token = await encodeSharePayloadToToken(latestSharePayloadObj);
+        const isHttpHost = /^https?:$/i.test(window.location.protocol) && !window.location.href.startsWith('about:');
+        const baseUrl = isHttpHost
+          ? `${window.location.origin}${window.location.pathname}`
+          : window.location.href.split('#')[0];
+        latestGeneratedShareUrl = `${baseUrl}#share=${encodeURIComponent(token)}`;
+
+        if (urlBox) urlBox.value = latestGeneratedShareUrl;
+        if (lengthBadge) lengthBadge.textContent = `約 ${latestGeneratedShareUrl.length} 字元（已壓縮）`;
+        if (copyBtn) copyBtn.disabled = false;
+      } catch (err) {
+        console.error('產生分享連結失敗:', err);
+        if (urlBox) urlBox.value = '產生連結失敗，請稍後再試';
+        if (copyBtn) copyBtn.disabled = true;
+      }
+    }
+
+    function copyGeneratedShareUrl() {
+      if (!latestGeneratedShareUrl) return;
+      const note = (document.getElementById('share-note-input')?.value || '').trim();
+      const label = note ? `「${note}」` : '';
+      copyTextToClipboard(
+        latestGeneratedShareUrl,
+        `🔗 已複製${label}試排分享連結！直接貼到 LINE 對方點開即可檢視與試排`
       );
-
-      // 即時預檢（在按下「加入」前先試算目前下拉選單的結果）
-      let livePreviewHtml = '';
-      if (subPlanFormState.action === 'SUB' && subPlanFormState.outId && subPlanFormState.inId) {
-        const previewSim = {
-          activePos: [...finalSim.activePos],
-          defense: { ...finalSim.defense },
-          lineup: [...finalSim.lineup],
-          subbedOut: new Set(finalSim.subbedOut)
-        };
-        const previewRes = simulateAndCheckSingleStep(previewSim, {
-          action: 'SUB',
-          outId: subPlanFormState.outId,
-          inId: subPlanFormState.inId,
-          targetPos: subPlanFormState.targetPos
-        });
-        livePreviewHtml = [
-          ...previewRes.errors.map(e => `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-black">🚨 預檢提醒：${escapeHtml(e)}</div>`),
-          ...previewRes.warnings.map(w => `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">⚡ 預檢提醒：${escapeHtml(w)}</div>`),
-          (previewRes.errors.length === 0 && previewRes.warnings.length === 0)
-            ? `<div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">✅ 預檢通過：執行後場上女生 ${previewRes.femaleCount} 人，守位專長相符</div>`
-            : ''
-        ].join('');
-      } else if (subPlanFormState.action === 'SWAP' && subPlanFormState.posA && subPlanFormState.posB && subPlanFormState.posA !== subPlanFormState.posB) {
-        const previewSim = {
-          activePos: [...finalSim.activePos],
-          defense: { ...finalSim.defense },
-          lineup: [...finalSim.lineup],
-          subbedOut: new Set(finalSim.subbedOut)
-        };
-        const previewRes = simulateAndCheckSingleStep(previewSim, {
-          action: 'SWAP',
-          posA: subPlanFormState.posA,
-          posB: subPlanFormState.posB
-        });
-        livePreviewHtml = [
-          ...previewRes.errors.map(e => `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-black">🚨 預檢提醒：${escapeHtml(e)}</div>`),
-          ...previewRes.warnings.map(w => `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">⚡ 預檢提醒：${escapeHtml(w)}</div>`),
-          (previewRes.errors.length === 0 && previewRes.warnings.length === 0)
-            ? `<div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">✅ 預檢通過：兩位球員皆擅長互換後的守位</div>`
-            : ''
-        ].join('');
-      }
-
-      const formFieldsHtml = subPlanFormState.action === 'SUB'
-        ? `
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">1. 選擇下場球員 *</label>
-              <select onchange="onSubPlanFormFieldChange('outId', this.value)"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
-                <option value="">-- 請選擇要下場的球員 --</option>
-                ${onFieldStudents.map(({ stu, slotIdx, pos }) => `
-                  <option value="${stu.id}" ${subPlanFormState.outId === stu.id ? 'selected' : ''}>
-                    ${slotIdx >= 0 ? `${slotIdx + 1}棒 ` : ''}#${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender}${pos ? `・${POSITIONS_META[pos].name}` : ''})
-                  </option>
-                `).join('')}
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">2. 選擇板凳上場球員 *</label>
-              <select onchange="onSubPlanFormFieldChange('inId', this.value)"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
-                <option value="">-- 請選擇替補上場球員 --</option>
-                ${benchCandidates.map(stu => `
-                  <option value="${stu.id}" ${subPlanFormState.inId === stu.id ? 'selected' : ''}>
-                    #${escapeHtml(stu.number || '--')} ${escapeHtml(stu.name)} (${stu.gender}・擅長:${(stu.positions || []).map(p => POSITIONS_META[p]?.short || p).join('') || '無'})
-                  </option>
-                `).join('')}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-bold text-slate-600 mb-1">3. 上場後守備位置</label>
-            <select onchange="onSubPlanFormFieldChange('targetPos', this.value)"
-              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
-              <option value="" ${!subPlanFormState.targetPos ? 'selected' : ''}>直接守原位（接替下場球員的守備位置）</option>
-              ${activePos.map(p => {
-                const holder = getStudentById(finalSim.defense[p]);
-                return `<option value="${p}" ${subPlanFormState.targetPos === p ? 'selected' : ''}>改守 ${POSITIONS_META[p].name}（目前：${holder ? escapeHtml(holder.name) : '空缺'}，原守位隊友自動連動補位）</option>`;
-              }).join('')}
-            </select>
-          </div>
-        `
-        : `
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">守備位置 A *</label>
-              <select onchange="onSubPlanFormFieldChange('posA', this.value)"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
-                ${activePos.map(p => {
-                  const holder = getStudentById(finalSim.defense[p]);
-                  return `<option value="${p}" ${subPlanFormState.posA === p ? 'selected' : ''}>${POSITIONS_META[p].name}（${holder ? escapeHtml(holder.name) : '空缺'}）</option>`;
-                }).join('')}
-              </select>
-            </div>
-
-            <div>
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">互換守備位置 B *</label>
-              <select onchange="onSubPlanFormFieldChange('posB', this.value)"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500">
-                ${activePos.map(p => {
-                  const holder = getStudentById(finalSim.defense[p]);
-                  return `<option value="${p}" ${subPlanFormState.posB === p ? 'selected' : ''}>${POSITIONS_META[p].name}（${holder ? escapeHtml(holder.name) : '空缺'}）</option>`;
-                }).join('')}
-              </select>
-            </div>
-          </div>
-        `;
-
-      const quickNotes = ['第2局換人', '領先輪替', '代打上場', '守備加強'];
-
-      root.innerHTML = `
-        <!-- 綁定對象與整體防呆摘要 -->
-        <div class="p-3 rounded-xl bg-purple-50/80 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="font-black text-purple-900">📂 綁定陣容：${escapeHtml(ctx.ownerLabel)}</div>
-          <div class="flex items-center gap-2">
-            ${summaryBadgeHtml}
-            ${steps.length > 0 ? `<button type="button" onclick="clearAllSubPlanSteps()" class="text-[11px] font-bold text-rose-500 hover:text-rose-700 underline">清空全部</button>` : ''}
-          </div>
-        </div>
-
-        <!-- 已新增的替補步驟列表 -->
-        <div class="space-y-2.5">
-          ${stepsHtml}
-        </div>
-
-        <!-- 新增替補步驟區塊 -->
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-black text-slate-800">➕ 新增替補步驟</span>
-            <div class="inline-flex bg-slate-200/80 p-0.5 rounded-xl">
-              <button type="button" onclick="setSubPlanFormAction('SUB')"
-                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanFormState.action === 'SUB' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
-                🔄 換人上場
-              </button>
-              <button type="button" onclick="setSubPlanFormAction('SWAP')"
-                class="px-3 py-1 rounded-lg text-xs font-black transition ${subPlanFormState.action === 'SWAP' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
-                🛡️ 守備換防
-              </button>
-            </div>
-          </div>
-
-          ${formFieldsHtml}
-
-          <div>
-            <label class="block text-[11px] font-bold text-slate-600 mb-1">時機／備註（選填）</label>
-            <input type="text" id="sub-plan-note-input" value="${escapeHtml(subPlanFormState.note)}"
-              oninput="subPlanFormState.note = this.value"
-              placeholder="例如：第2局下半換人、領先3分時輪替" maxlength="24"
-              class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500" />
-            <div class="flex flex-wrap gap-1.5 mt-1.5">
-              ${quickNotes.map(n => `
-                <button type="button" onclick="quickFillSubPlanNote('${n}')"
-                  class="text-[11px] px-2 py-0.5 rounded-lg bg-white hover:bg-purple-50 text-slate-600 hover:text-purple-700 border border-slate-200 font-bold transition">
-                  ${n}
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          ${livePreviewHtml}
-
-          <button type="button" onclick="handleAddSubPlanStep()"
-            class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs sm:text-sm font-black shadow-sm transition active:scale-[0.99]">
-            ➕ 加入替補順序（第 ${steps.length + 1} 步）
-          </button>
-        </div>
-      `;
     }
 
-    function openSubPlanModal() {
-      subPlanFormState.action = 'SUB';
-      subPlanFormState.outId = '';
-      subPlanFormState.inId = '';
-      subPlanFormState.targetPos = '';
-      subPlanFormState.posA = 'P';
-      subPlanFormState.posB = '1B';
-      subPlanFormState.note = '';
+    async function nativeShareSandboxUrl() {
+      if (!latestGeneratedShareUrl) return;
+      const note = (document.getElementById('share-note-input')?.value || '').trim();
+      const title = note ? `樂樂棒球試排陣容：${note}` : '樂樂棒球試排陣容分享';
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title,
+            text: `${title}（點開即可看球場、範本、替補計畫與計分表，可自由試排不影響雲端）`,
+            url: latestGeneratedShareUrl
+          });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      copyGeneratedShareUrl();
+    }
+
+    // 讓老師免部署即可在本機直接模擬「對方點開連結」的訪客沙盒畫面
+    function previewGuestSandboxNow() {
+      if (!latestSharePayloadObj) return;
+      const payloadCopy = JSON.parse(JSON.stringify(latestSharePayloadObj));
+      closeModal();
+      enterGuestSandboxMode(payloadCopy, true);
+    }
+
+    // 開啟「🔗 分享試排連結」視窗（位於【2.攻守球場】⚙️ 工具與設定內，訪客模式亦可點「傳回我的排法」使用）
+    function openShareSandboxModal() {
+      const presets = state.lineupPresets || [];
+      const totalSubSteps = presets.reduce((sum, p) => sum + (Array.isArray(p.subPlan) ? p.subPlan.length : 0), 0)
+        + (Array.isArray(curSquad().draftSubPlan) ? curSquad().draftSubPlan.length : 0);
+      const isHttpHost = /^https?:$/i.test(window.location.protocol) && !window.location.href.startsWith('about:');
+      const defaultNote = isGuestSandboxMode
+        ? (guestShareNote ? `${guestShareNote}（修改版）` : '我的試排建議')
+        : '';
+
+      latestGeneratedShareUrl = '';
+      latestSharePayloadObj = null;
 
       openModal({
-        title: '📋 預定替補計畫與防呆檢查',
-        maxWidthClass: 'max-w-2xl',
+        title: isGuestSandboxMode ? '🔗 傳回我的試排版本' : '🔗 分享試排連結（訪客沙盒模式）',
+        maxWidthClass: 'max-w-lg',
         hideCancel: true,
         confirmText: '完成關閉',
         confirmColor: 'indigo',
-        bodyHtml: `<div id="sub-plan-modal-root" class="space-y-3.5"></div>`
+        bodyHtml: `
+          <div class="space-y-3.5">
+            <!-- 安全保護說明 -->
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1">
+              <div class="font-black">🔒 雲端與隱私 100% 安全隔離</div>
+              <div class="text-[11px] leading-relaxed">
+                此連結<strong>完全不包含</strong>您的 Google 試算表網址、密碼與歷史賽事。對方點開後僅開放檢視與操作<strong>【2.攻守球場】</strong>與<strong>【3.計分與殘壘】</strong>，可自由試換位置，<strong>絕不會動到您的雲端設定</strong>。
+              </div>
+            </div>
+
+            <!-- 打包內容摘要 -->
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+              <span class="text-slate-500 mr-0.5">📦 已打包全套：</span>
+              <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">👥 名單 ${state.roster.length} 人</span>
+              <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">⚾ 球場與打序</span>
+              <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">📂 範本 ${presets.length} 套</span>
+              <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">📋 替補 ${totalSubSteps} 步</span>
+              <span class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">📊 目前計分表</span>
+            </div>
+
+            <!-- 選填分享標題備註 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">分享說明標題（選填，對方打開會顯示在頂部）</label>
+              <input type="text" id="share-note-input" value="${escapeHtml(defaultNote)}" maxlength="24"
+                oninput="refreshShareLinkPreview()"
+                placeholder="例如：週六預賽草案、請助教幫忙微調守位"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+
+            <!-- 產生的壓縮連結區 -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                <span>專屬試排連結</span>
+                <span id="share-url-length-badge" class="text-slate-400">正在打包壓縮...</span>
+              </div>
+              <textarea id="share-url-output" readonly rows="3"
+                class="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-100 text-[11px] font-mono text-slate-600 break-all outline-none resize-none">正在產生連結...</textarea>
+            </div>
+
+            ${!isHttpHost ? `
+              <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold leading-relaxed">
+                💡 偵測到目前為本機／預覽環境：將本系統放上網路網址（如 GitHub Pages）後，複製的連結即可直接傳到 LINE 給大家點開！您現在也可以先點下方「🧪 預覽訪客畫面」測試實際效果。
+              </div>
+            ` : ''}
+
+            <!-- 快捷複製與分享按鈕 -->
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="btn-copy-share-url" disabled onclick="copyGeneratedShareUrl()"
+                class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📋</span><span>一鍵複製連結</span>
+              </button>
+              <button type="button" onclick="nativeShareSandboxUrl()"
+                class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+                <span>📤</span><span>傳送到 LINE / 群組</span>
+              </button>
+            </div>
+
+            ${!isGuestSandboxMode ? `
+              <button type="button" onclick="previewGuestSandboxNow()"
+                class="w-full py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-black transition flex items-center justify-center gap-1.5">
+                <span>🧪</span><span>預覽「對方點開連結」看到的訪客畫面</span>
+              </button>
+            ` : ''}
+          </div>
+        `
       });
 
-      renderSubPlanModalBody();
+      refreshShareLinkPreview();
     }
   </script>
 </body>
