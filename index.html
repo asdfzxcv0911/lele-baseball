@@ -1460,11 +1460,19 @@
       return { preset, isDirty: false };
     }
 
-    // 控制設定旁「💾 更新」快捷按鈕的顯示與隱藏
+    // 控制設定旁「💾 更新」快捷按鈕的顯示與隱藏（僅於賽前排陣階段顯示，開賽後自動隱藏防誤蓋）
     function renderQuickUpdatePresetButton() {
       const btn = document.getElementById('btn-quick-update-preset');
       const nameEl = document.getElementById('btn-quick-update-preset-name');
       if (!btn) return;
+
+      const sq = curSquad();
+      if (sq && sq.gameStatus === 'LIVE') {
+        btn.classList.add('hidden');
+        btn.classList.remove('flex');
+        if (nameEl) nameEl.textContent = '';
+        return;
+      }
 
       const { preset, isDirty } = getActivePresetDirtyState();
       if (preset && isDirty) {
@@ -1482,6 +1490,7 @@
     // 一鍵將最新修改存回原範本（存完按鈕自動收起）
     function quickUpdateActivePreset() {
       const sq = curSquad();
+      if (sq && sq.gameStatus === 'LIVE') return;
       const { preset, isDirty } = getActivePresetDirtyState();
       if (!preset || !isDirty) return;
 
