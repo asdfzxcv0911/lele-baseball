@@ -8036,6 +8036,19 @@
       const sq = curSquad();
       const activePos = getActivePositions();
 
+      // 依序推演各步驟後的守備站位，確保連動換防與多步驟接續顯示正確
+      const simDefense = {};
+      activePos.forEach(pos => {
+        simDefense[pos] = sq.defense[pos] || null;
+      });
+      const getSimPos = (pid) => {
+        if (!pid) return null;
+        for (const pos of activePos) {
+          if (simDefense[pos] === pid) return pos;
+        }
+        return null;
+      };
+
       // 整理場上球員與板凳球員名單，方便下拉選取
       const onFieldPlayers = [];
       const onFieldIdSet = new Set();
@@ -8074,22 +8087,50 @@
             if (isSub) {
               const outStu = getStudentById(step.outPlayerId);
               const inStu = getStudentById(step.inPlayerId);
-              const targetPosName = step.targetPos && POSITIONS_META[step.targetPos]
-                ? POSITIONS_META[step.targetPos].name
-                : '';
+              const outPos = getSimPos(step.outPlayerId);
+              const targetPos = step.targetPos && POSITIONS_META[step.targetPos] ? step.targetPos : '';
+              const targetPosName = targetPos ? POSITIONS_META[targetPos].name : '';
+
+              let linkedShiftHtml = '';
+              if (targetPos && outPos && targetPos !== outPos) {
+                const displacedPid = simDefense[targetPos] || null;
+                const displacedStu = (displacedPid && displacedPid !== step.outPlayerId)
+                  ? getStudentById(displacedPid)
+                  : null;
+                if (displacedStu) {
+                  linkedShiftHtml = `
+                    <span class="text-slate-400">➕</span>
+                    <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">🔄 ${escapeHtml(displacedStu.name)} 改守 ${POSITIONS_META[outPos].name}</span>
+                  `;
+                }
+                simDefense[targetPos] = step.inPlayerId || null;
+                simDefense[outPos] = displacedPid || null;
+              } else if (targetPos) {
+                simDefense[targetPos] = step.inPlayerId || null;
+              } else if (outPos) {
+                simDefense[outPos] = step.inPlayerId || null;
+              }
+
               summaryHtml = `
                 <div class="flex flex-wrap items-center gap-1.5 text-xs font-black">
                   <span class="text-rose-600">⬇️ ${outStu ? `${escapeHtml(outStu.name)}(${outStu.gender})` : '(已刪除球員)'}</span>
                   <span class="text-slate-400">➔</span>
                   <span class="text-emerald-700">⬆️ ${inStu ? `${escapeHtml(inStu.name)}(${inStu.gender})` : '(已刪除球員)'}</span>
                   ${targetPosName ? `<span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">改守 ${targetPosName}</span>` : ''}
+                  ${linkedShiftHtml}
                 </div>
               `;
             } else {
               const metaA = POSITIONS_META[step.posA];
               const metaB = POSITIONS_META[step.posB];
-              const stuA = getStudentById(sq.defense[step.posA]);
-              const stuB = getStudentById(sq.defense[step.posB]);
+              const pidA = simDefense[step.posA] || null;
+              const pidB = simDefense[step.posB] || null;
+              const stuA = getStudentById(pidA);
+              const stuB = getStudentById(pidB);
+              if (step.posA && step.posB && step.posA !== step.posB) {
+                simDefense[step.posA] = pidB;
+                simDefense[step.posB] = pidA;
+              }
               summaryHtml = `
                 <div class="flex flex-wrap items-center gap-1.5 text-xs font-black text-slate-800">
                   <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">${metaA ? metaA.name : step.posA}${stuA ? `・${escapeHtml(stuA.name)}` : ''}</span>
@@ -8144,7 +8185,7 @@
         ).join('');
 
         const targetPosOpts = activePos.map(pos => {
-          const holder = getStudentById(sq.defense[pos]);
+          const holder = getStudentById(simDefense[pos]);
           return `<option value="${pos}">改守 ${POSITIONS_META[pos].name}${holder ? `（原 ${escapeHtml(holder.name)} 連動換防）` : ''}</option>`;
         }).join('');
 
@@ -8180,7 +8221,7 @@
         `;
       } else {
         const posOpts = activePos.map(pos => {
-          const holder = getStudentById(sq.defense[pos]);
+          const holder = getStudentById(simDefense[pos]);
           return `<option value="${pos}">${POSITIONS_META[pos].name}${holder ? `（${escapeHtml(holder.name)}）` : '（空缺）'}</option>`;
         }).join('');
 
