@@ -458,6 +458,12 @@
               <span>↩️</span><span class="hidden sm:inline">復原</span>
             </button>
 
+            <button id="btn-quick-update-preset" type="button" onclick="quickUpdateActivePreset()"
+              title="一鍵將最新守備與打序更新回原範本"
+              class="hidden h-9 px-2.5 sm:px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-sm ring-2 ring-sky-200 transition active:scale-95 items-center gap-1 whitespace-nowrap">
+              <span>💾</span><span>更新</span><span id="btn-quick-update-preset-name" class="hidden sm:inline max-w-[96px] truncate opacity-90 font-bold"></span>
+            </button>
+
             <button id="btn-field-settings" type="button" onclick="toggleFieldSettings()" title="工具與設定"
               class="h-9 w-9 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-sm font-bold transition flex items-center justify-center">
               <span>⚙️</span>
@@ -981,7 +987,8 @@
         starters: [],
         subbedOut: [],
         currentBatterIdx: 0,
-        subLogs: []
+        subLogs: [],
+        activePresetId: null
       };
     }
 
@@ -1362,12 +1369,84 @@
         sq.starters = (sq.starters || []).filter(pid => getStudentById(pid));
         sq.subLogs = sq.subLogs || [];
         if (sq.currentBatterIdx >= state.fieldSize) sq.currentBatterIdx = 0;
+        const hasPreset = sq.activePresetId && (state.lineupPresets || []).some(p => p.id === sq.activePresetId);
+        sq.activePresetId = hasPreset ? sq.activePresetId : null;
       });
     }
 
     /*************************************************************************
      * 預存多套陣容範本庫（一鍵儲存、快速套入、覆蓋、改名與刪除）
      *************************************************************************/
+    // 比對目前場上守備與進攻打序是否與所編輯的原範本不同
+    function getActivePresetDirtyState() {
+      const sq = curSquad();
+      if (!sq || !sq.activePresetId) return { preset: null, isDirty: false };
+      const preset = (state.lineupPresets || []).find(p => p.id === sq.activePresetId) || null;
+      if (!preset) return { preset: null, isDirty: false };
+
+      // 若目前球場與打序全空，不觸發一鍵更新以避免誤覆蓋原範本
+      if (getSquadActivePlayerIds(sq).size === 0) return { preset, isDirty: false };
+
+      if (preset.fieldSize !== state.fieldSize) return { preset, isDirty: true };
+
+      for (let i = 0; i < state.fieldSize; i++) {
+        if ((sq.lineup[i] || null) !== (preset.lineup?.[i] || null)) {
+          return { preset, isDirty: true };
+        }
+      }
+
+      const activePos = getActivePositions();
+      for (const pos of activePos) {
+        if ((sq.defense?.[pos] || null) !== (preset.defense?.[pos] || null)) {
+          return { preset, isDirty: true };
+        }
+      }
+
+      return { preset, isDirty: false };
+    }
+
+    // 控制設定旁「💾 更新」快捷按鈕的顯示與隱藏
+    function renderQuickUpdatePresetButton() {
+      const btn = document.getElementById('btn-quick-update-preset');
+      const nameEl = document.getElementById('btn-quick-update-preset-name');
+      if (!btn) return;
+
+      const { preset, isDirty } = getActivePresetDirtyState();
+      if (preset && isDirty) {
+        btn.classList.remove('hidden');
+        btn.classList.add('flex');
+        btn.title = `一鍵將最新守備與打序更新回「${preset.name}」`;
+        if (nameEl) nameEl.textContent = preset.name;
+      } else {
+        btn.classList.add('hidden');
+        btn.classList.remove('flex');
+        if (nameEl) nameEl.textContent = '';
+      }
+    }
+
+    // 一鍵將最新修改存回原範本（存完按鈕自動收起）
+    function quickUpdateActivePreset() {
+      const sq = curSquad();
+      const { preset, isDirty } = getActivePresetDirtyState();
+      if (!preset || !isDirty) return;
+
+      const now = new Date();
+      const updatedAt = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const snapshotDefense = {};
+      getActivePositions().forEach(p => {
+        snapshotDefense[p] = sq.defense[p] || null;
+      });
+
+      preset.fieldSize = state.fieldSize;
+      preset.lineup = [...sq.lineup];
+      preset.defense = snapshotDefense;
+      preset.updatedAt = updatedAt;
+
+      saveState();
+      renderFieldTabControls();
+      showToast(`💾 已將最新守備與打序更新回「${preset.name}」！`, 'success');
+    }
+
     // 計算單套範本內的有效球員與女生人數（自動過濾已被刪除的學生）
     function analyzePresetStats(preset) {
       const posList = preset.fieldSize === 10
@@ -1553,6 +1632,7 @@
             showToast(`💾 已儲存陣容範本「${name}」！之後可一鍵套入`, 'success');
           }
 
+          sq.activePresetId = presetData.id;
           saveState();
           renderFieldTabControls();
         }
@@ -1654,6 +1734,7 @@
       sq.lineup = newLineup;
       sq.defense = newDefense;
       sq.currentBatterIdx = 0;
+      sq.activePresetId = preset.id;
 
       clearSelection();
       saveState();
@@ -1785,6 +1866,7 @@
           preset.lineup = [...sq.lineup];
           preset.defense = snapshotDefense;
           preset.updatedAt = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          sq.activePresetId = preset.id;
           saveState();
           renderFieldTabControls();
           showToast(`已更新陣容範本「${preset.name}」！`, 'success');
@@ -1834,6 +1916,11 @@
         bodyHtml: `<p>確定要刪除預存陣容「<strong>${escapeHtml(preset.name)}</strong>」嗎？（不會影響目前的學生名冊與場上陣容）</p>`,
         onConfirm: () => {
           state.lineupPresets = state.lineupPresets.filter(p => p.id !== presetId);
+          ['A', 'B'].forEach(sid => {
+            if (state.squads[sid] && state.squads[sid].activePresetId === presetId) {
+              state.squads[sid].activePresetId = null;
+            }
+          });
           saveState();
           renderFieldTabControls();
           showToast(`已刪除範本「${preset.name}」`, 'info');
@@ -2888,6 +2975,7 @@
           sq.defense = {};
           getActivePositions().forEach(p => { sq.defense[p] = null; });
           sq.currentBatterIdx = 0;
+          sq.activePresetId = null;
           clearSelection();
           saveState();
           renderAll();
@@ -3542,6 +3630,7 @@
       renderSquadSwitcherBar();
       renderPresetsBar();
       renderFieldViewMode();
+      renderQuickUpdatePresetButton();
       const sq = curSquad();
       const isLive = sq.gameStatus === 'LIVE';
       const prefix = squadLabelPrefix();
